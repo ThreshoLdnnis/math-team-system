@@ -37,6 +37,29 @@ async function withDemo(run, options = {}) {
   }
 }
 
+test('the teammate pool follows registration visibility and membership, and exposes public fields only', async () => {
+  await withDemo(async ({ login }) => {
+    const member = await login('member');
+    const captain = await login('captain');
+    const { viewer } = (await member('/state')).data;
+    const findCard = async () => (await captain('/state')).data.people.find(p => p.id === viewer.id);
+    const registration = { gender: '其他', enrollmentYear: '2026', phone: '00000000001', wechat: 'demo-test' };
+    async function save(visible) {
+      assert.equal((await member('/profile', 'PUT', { ...viewer.profile, name: '测试同学', visible, registration })).status, 200);
+    }
+    await save(false);
+    assert.equal(await findCard(), undefined);
+    await save(true);
+    const card = await findCard();
+    assert.equal(card.name, '测试同学');
+    for (const field of ['studentId','email','phone','wechat','gender','enrollmentYear','registration']) assert.ok(!(field in card));
+    assert.ok(!(await member('/state')).data.people.some(p => p.id === viewer.id));
+    const { myTeam } = (await captain('/state')).data;
+    assert.equal((await member('/teams/join', 'POST', {code:myTeam.inviteCode,role:'编程'})).status, 200);
+    assert.equal(await findCard(), undefined);
+  });
+});
+
 test('the captain approves an application and conflicting applications close', async () => {
   await withDemo(async ({ guest, login }) => {
     const captain = await login('captain');

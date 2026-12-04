@@ -1,4 +1,4 @@
-export const siteName = '数模组队站';
+export const siteName = 'MathSoul';
 export const defaultSchool = '深圳北理莫斯科大学';
 export const roles = ['建模', '编程', '论文'];
 export const goalLabels = {

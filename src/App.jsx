@@ -1,38 +1,39 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check, ArrowUpRight } from 'lucide-react';
+import { PackPage } from './pack/PackPage.jsx';
 import { availableExchangeModes, missingRegistrationField, siteName } from '../shared/options.js';
 import { AdvisorsPage } from './AdvisorsPage.jsx';
 import { api } from './api.js';
 import { Market } from './Market.jsx';
-import { MyTeam } from './MyTeam.jsx';
-import { StudentAdminPage } from './StudentAdminPage.jsx';
-import { TeamAdminPage } from './TeamAdminPage.jsx';
+import { AccountPage, PersonalPage } from './MemberPages.jsx';
 import { ContactExchangeForm, JoinForm, LoginForm, MemberRoleForm, PersonDetail, ProfilePage, RequestForm, TeamDetail, TeamForm } from './Forms.jsx';
 import { Button, Dialog, Empty, Form } from './ui.jsx';
 
-const pages = [
-  ['home', '#/teams'], ['people', '#/people'],
-  ['team', '#/team'], ['prefs', '#/prefs'], ['advisors', '#/advisors'], ['inbox', '#/inbox'],
-  ['admin', '#/admin'], ['admin-students', '#/admin/students'],
-];
+const routes = {
+  pack: '#/', directory: '#/lobby', profile: '#/profile', prefs: '#/profile/edit',
+  advisors: '#/profile/advisors', team: '#/profile/team', inbox: '#/profile/inbox', account: '#/account',
+  admin: '#/account/admin', 'admin-students': '#/account/students',
+};
+const oldRoutes = {
+  '#/teams': 'directory', '#/team': 'directory', '#/directory': 'directory',
+  '#/prefs': 'profile', '#/people': 'pack', '#/advisors': 'advisors', '#/inbox': 'inbox',
+  '#/admin': 'admin', '#/admin/students': 'admin-students',
+};
 const requiresTeamless = ['create', 'join', 'apply'];
 const requiresRegistration = [...requiresTeamless, 'invite', 'connect'];
-const currentPage = () => pages.find(([, hash]) => hash === window.location.hash)?.[0] ?? 'team';
 const sharedCode = () => /^#\/join\/([a-z\d]+)$/i.exec(window.location.hash)?.[1];
+const currentPage = () => Object.keys(routes).find(key => routes[key] === window.location.hash)
+  ?? oldRoutes[window.location.hash] ?? (sharedCode() ? 'team' : 'pack');
 
-function Header({ page, viewer, onLogin, onLogout }) {
+function Header({ page }) {
+  const section = ['prefs','team','inbox','advisors'].includes(page) ? 'profile' :
+    ['admin','admin-students'].includes(page) ? 'account' : page;
+  const items = [['pack','抽卡找队友'],['directory','组队大厅'],['profile','个人主页'],['account','账号管理']];
   return <header className="top">
-    <a href="#/" className="brand">{siteName}</a>
+    <a href="#/" className="brand"><img src="/brand/mathsoul.png" width="44" height="44" alt=""/>{siteName}</a>
     <nav id="nav" aria-label="主导航">
-      <a href="#/team" className={['team', 'home', 'people'].includes(page) ? 'on' : undefined}>组队</a>
-      <a href="#/prefs" className={page === 'prefs' ? 'on' : undefined}>组队偏好</a>
-      <a href="#/advisors" className={page === 'advisors' ? 'on' : undefined}>导师介绍</a>
-      <a href="#/inbox" className={page === 'inbox' ? 'on' : undefined}>通知</a>
-      <a href="#/admin" className={['admin', 'admin-students'].includes(page) ? 'on' : undefined}>
-        {viewer?.isAdmin ? '组队管理' : '管理员登录'}
-      </a>
-      {viewer ? <button type="button" onClick={onLogout}>退出登录</button> :
-        <button type="button" onClick={onLogin}>登录 / 报名</button>}
+      {items.map(([key,label]) => <a key={key} href={routes[key]} aria-current={section === key ? 'page' : undefined}
+        className={section === key ? 'on' : undefined}>{label}{key === 'account' && <ArrowUpRight size={15}/>}</a>)}
     </nav>
   </header>;
 }
@@ -89,8 +90,7 @@ export function App() {
   }, []);
 
   function go(id) {
-    const hash = pages.find(([key]) => key === id)[1];
-    window.location.hash = hash;
+    window.location.hash = routes[id];
   }
 
   function notify(message) {
@@ -134,7 +134,7 @@ export function App() {
 
   async function logout() {
     try {
-      await finish('/auth/logout', 'POST', undefined, '已退出登录。', 'team');
+      await finish('/auth/logout', 'POST', undefined, '已退出登录。', 'account');
       setAfterProfile(null);
     } catch (error) {
       notify(error.message);
@@ -148,13 +148,13 @@ export function App() {
     const profile = viewer?.profile;
     const team = [...state.teams, ...(state.relatedTeams ?? []), myTeam].find((item) => item?.id === id);
     const person = state.people.find((item) => item.id === id);
-    if (kind === 'login') return ['登录组队站', <LoginForm state={state} onLogin={async () => {
+    if (kind === 'login') return ['登录 MathSoul', <LoginForm state={state} onLogin={async () => {
       const next = await refresh();
       show(null);
       if (modal.resume) launch(modal.resume, next);
     }} />];
     if (kind === 'team' && team) return [team.name, <TeamDetail {...{ team, viewer, myTeam, requests, show, launch, go }} />];
-    if (kind === 'person' && person) return [person.name, <PersonDetail {...{ person, state, launch, show, go }} />];
+    if (kind === 'person' && person) return [person.name, <PersonDetail skin={modal.skin} {...{ person, state, launch, show, go }} />];
     if (kind === 'connect') {
       const exchanges = (state.connections ?? []).filter((entry) => entry.senderId === id || entry.recipientId === id);
       const contact = person ?? exchanges.find((entry) => entry.status === 'accepted');
@@ -216,42 +216,36 @@ export function App() {
   }
 
   const dialog = dialogContent();
+  const isPackPage = page === 'pack';
   return <>
     <a className="skip-link" href="#main-content" onClick={(event) => {
       event.preventDefault();
       document.getElementById('main-content')?.focus();
     }}>跳转到正文</a>
-    <Header page={page} viewer={state?.viewer} onLogin={() => show({ kind: 'login' })} onLogout={logout} />
-    <main id="main-content" tabIndex={-1}>
-      {state && !state.demo && !state.viewer && !['admin', 'admin-students', 'advisors'].includes(page) ? <section className="card narrow">
-        <h1>选手平台</h1><p className="sub">报名、组队、找队友都在这里。</p>
-        <div className="top-offset"><LoginForm state={state} onLogin={refresh} /></div>
-      </section> : state ? <>
-        {(page === 'home' || page === 'people') && <Market key={page} people={page === 'people'} {...{ state, launch, show, go }} />}
-        {(page === 'team' || page === 'inbox') && <MyTeam inboxOnly={page === 'inbox'} {...{ state, show, launch, go, notify }}
+    <Header page={page} />
+    <main id="main-content" tabIndex={-1} className={isPackPage ? 'studio-main' : undefined}>
+      {state ? <>
+        {isPackPage && <PackPage key={`${state.demo}:${state.viewer?.id ?? 'guest'}`} {...{state, refresh, show, go}} />}
+        {page === 'directory' && <Market {...{ state, launch, show, go }} />}
+        {['profile','team','inbox'].includes(page) && <PersonalPage key={state.viewer?.id ?? 'guest'} {...{page, state, show, launch, go, notify}}
           onResolve={(id, action, connection) => update(`/${connection ? 'connections' : 'requests'}/${id}`, 'POST', { action }, '已处理。')} />}
+        {['account','admin','admin-students'].includes(page) && <AccountPage key={state.viewer?.id ?? 'guest'} {...{page, state, refresh, logout}} />}
         {page === 'advisors' && <AdvisorsPage key={state.viewer?.id} viewer={state.viewer} onLogin={() => show({ kind: 'login' })} />}
-        {page === 'admin' && (state.viewer?.isAdmin ? <TeamAdminPage key={state.viewer.id} /> : <section className="card narrow">
-          <h1>管理员登录</h1>
-          <div className="top-offset"><LoginForm key="administrator" state={state} adminOnly onLogin={refresh} /></div>
-        </section>)}
-        {page === 'admin-students' && (state.viewer?.isAdmin ? <StudentAdminPage key={state.viewer.id} />
-          : <Empty title="仅管理员可以查看学号" action={<a className="btn pri" href="#/admin">管理员登录</a>} />)}
         {page === 'prefs' && <ProfilePage key={state.viewer?.id} viewer={state.viewer} show={show} onResumeChange={async (message) => {
           await refresh();
           notify(message);
         }} onSave={async (body) => {
-          const next = await update('/profile', 'PUT', body, '组队偏好已保存。');
+          const next = await update('/profile', 'PUT', body, body.visible && !state.myTeam ? '报名已保存，你的名片已加入卡池。' : '组队报名已保存。');
           if (afterProfile) {
             setAfterProfile(null);
             launch(afterProfile, next);
-          }
+          } else go('profile');
         }} />}
       </> : loadError ? <Empty title={loadError} action={<Button onClick={() =>
         refresh().catch((error) => setLoadError(error.message))}>重试</Button>} /> :
         <p className="loading" role="status">正在加载组队站…</p>}
     </main>
-    <footer className="foot"><span>{siteName}</span>{state?.demo && <span>本地演示 · 组队数据为虚构</span>}</footer>
+    {!isPackPage && <footer className="foot"><span>{siteName}</span>{state?.demo && <span>本地演示 · 组队数据为虚构</span>}</footer>}
     {notice && <div className="toast" role="status"><Check size={19} aria-hidden="true" />{notice}</div>}
     {dialog && <Dialog key={`${modal.kind}-${modal.id ?? ''}`} title={dialog[0]} onClose={() => show(null)}>{dialog[1]}</Dialog>}
   </>;

@@ -6,6 +6,7 @@ import { Button, Empty, Field } from './ui.jsx';
 export function AdvisorsPage({ viewer, onLogin }) {
   return <section aria-labelledby="advisors-heading">
     <header className="ph">
+      <a className="back-profile" href="#/profile">← 个人主页</a>
       <h1 id="advisors-heading">导师介绍</h1>
       <p className="sub">查阅指导老师的研究方向、数模指导方向和联系方式。</p>
     </header>

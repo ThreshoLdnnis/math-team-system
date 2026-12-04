@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { goalLabels, goals, roles, trackIncludes, trackLabels, tracks } from '../shared/options.js';
-import { TeamTabs } from './TeamTabs.jsx';
+import { ArrowUpRight, UsersRound } from 'lucide-react';
+import cardStyles from './pack/cardStyles.json';
+import { Sprite } from './pack/TeammateCard.jsx';
 import { Button, Empty, SelectBox } from './ui.jsx';
 
 const batchSize = 5;
@@ -31,129 +33,81 @@ function readSeen(key) {
   catch { return []; }
 }
 
-// Adapted from the reference platform's matchCards markup and rendered through React.
-function MatchCard({ entry, people, onDetail, onAction, actionLabel, reasons }) {
-  return <article className="item mcard">
-    <h3>{entry.name} {people ? <span className="muted small">
-      {[entry.school, entry.grade, entry.major].filter(Boolean).join(' · ')}
-    </span> : <>
-      <span className="pill">{entry.track}</span><span className="pill">{entry.members.length}/3 人</span>
-      {entry.completed && <span className="pill ok">已成队</span>}
-    </>}</h3>
-    <p className="muted small">{[people && entry.track, entry.goal, entry.collaboration].filter(Boolean).join(' · ')}</p>
-    {reasons.length > 0 && <p className="why">{reasons.join(' · ')}</p>}
-    <div className="tags">{people ? [entry.role, ...entry.skills.split(/[、,，]/).filter(Boolean)].map((skill, index) =>
-      <span key={`${skill}-${index}`}>{skill}</span>) : <>
-      {entry.openings.map((role) => <span key={role}>找：{role}</span>)}<span>{entry.school}</span>
-    </>}</div>
-    {(people ? entry.bio : entry.description) && <p>{people ? entry.bio : entry.description}</p>}
-    <div className="row match-actions">
-      {actionLabel && <Button className="sm" onClick={onAction}>{actionLabel}</Button>}
-      <Button variant="outline" className="sm" onClick={onDetail}>{people ? '查看名片' : '查看队伍'}</Button>
+function MatchCard({ entry, reasons, actionLabel, onAction, onDetail }) {
+  const skin = cardStyles[(entry.id * 5 + 4) % cardStyles.length];
+  return <article className="roster-card">
+    <div className="roster-card-head"><div className="roster-avatar" style={{background:skin.windowBg}}>
+      <Sprite character={skin.character}/></div>
+      <div><span className="role-stamp">{entry.role}</span><h3>{entry.name}</h3></div>
     </div>
+    <p className="roster-meta">{[entry.school,entry.grade,entry.major].filter(Boolean).join(' · ')}</p>
+    <p className="small">{[entry.track,entry.goal,entry.collaboration].filter(Boolean).join(' · ')}</p>
+    {entry.skills && <div className="tags">{entry.skills.split(/[、,，]/).filter(Boolean).map((skill,i)=><span key={i}>{skill.trim()}</span>)}</div>}
+    {entry.bio && <p className="roster-bio">{entry.bio}</p>}
+    {reasons.length > 0 && <p className="why">{reasons.join(' · ')}</p>}
+    <div className="row match-actions"><Button variant="outline" className="sm" onClick={onDetail}>查看名片 <ArrowUpRight size={14}/></Button>
+      {actionLabel && <Button className="sm" onClick={onAction}>{actionLabel}</Button>}</div>
   </article>;
 }
 
-export function Market({ people, state, launch, show, go }) {
+export function Market({ state, launch, show, go }) {
   const [query, setQuery] = useState('');
   const [role, setRole] = useState('');
   const [goal, setGoal] = useState('');
   const [track, setTrack] = useState('');
-  const [teamStatus, setTeamStatus] = useState('');
   const [page, setPage] = useState(0);
   const [history, setHistory] = useState(false);
   const [stored, setStored] = useState(null);
-  const key = `mcm:seen:v1:${state.demo ? 'demo' : 'club'}:${state.viewer?.id ?? 'guest'}:${people ? 'people' : 'teams'}`;
+  const key = `mcm:seen:v1:${state.demo ? 'demo' : 'club'}:${state.viewer?.id ?? 'guest'}:people`;
   const seen = stored?.key === key ? stored.ids : readSeen(key);
   const profile = state.viewer?.profile;
-  const browse = state.demo || (people ? !!profile : !!state.viewer);
-  const preferred = people ? state.myTeam ?? profile : profile;
-  const canInvite = state.myTeam?.captainId === state.viewer?.id && !!state.myTeam?.recruiting;
-  const entries = people ? state.people : state.teams;
+  const browse = state.demo || !!profile;
+  const canInvite = state.myTeam?.captainId === state.viewer?.id && state.myTeam?.recruiting && state.myTeam.openings.length > 0;
   const needle = query.trim().toLowerCase();
-  const filtered = entries.filter((entry) => {
-    const text = [entry.name, entry.school, entry.grade, entry.major, entry.track, entry.collaboration,
-      entry.skills, entry.bio, entry.description].join(' ').toLowerCase();
-    return (!history || seen.includes(entry.id)) &&
-      (people || !teamStatus || (teamStatus === 'completed' ? entry.completed : !entry.completed)) &&
-      (!role || (people ? entry.role === role : entry.openings.includes(role))) &&
-      (!goal || entry.goal === goal) && (!track || trackIncludes(track, entry.track)) && text.includes(needle);
-  }).map((entry) => ({
-    entry, ...rating(entry, preferred, people
-      ? state.myTeam?.openings.includes(entry.role) ?? (profile && entry.role !== profile.role)
-      : entry.openings.includes(profile?.role)),
-  })).sort((first, second) => second.score - first.score || second.entry.id - first.entry.id);
-  const pageCount = Math.max(1, Math.ceil(filtered.length / batchSize));
-  const visiblePage = Math.min(page, pageCount - 1);
-  const visible = filtered.slice(visiblePage * batchSize, (visiblePage + 1) * batchSize);
-  const visibleIds = visible.map(({ entry }) => entry.id).join(',');
-
+  const filtered = (browse ? state.people : []).filter(entry => {
+    const text = [entry.name,entry.school,entry.grade,entry.major,entry.track,entry.collaboration,entry.skills,entry.bio].join(' ').toLowerCase();
+    return (!history || seen.includes(entry.id)) && (!role || role === entry.role) &&
+      (!goal || goal === entry.goal) && (!track || trackIncludes(track,entry.track)) && text.includes(needle);
+  }).map(entry => ({entry,...rating(entry,state.myTeam ?? profile,state.myTeam?.openings.includes(entry.role) ?? (profile && entry.role !== profile.role))}))
+    .sort((a,b) => b.score-a.score || b.entry.id-a.entry.id);
+  const pageCount = Math.max(1,Math.ceil(filtered.length / batchSize));
+  const visiblePage = Math.min(page,pageCount-1);
+  const visible = filtered.slice(visiblePage*batchSize,(visiblePage+1)*batchSize);
+  const visibleIds = visible.map(({entry}) => entry.id).join(',');
   useEffect(() => {
     if (!browse || history || !visibleIds) return;
-    const next = [...new Set([...readSeen(key), ...visibleIds.split(',').map(Number)])].slice(-1000);
-    try { localStorage.setItem(key, JSON.stringify(next)); } catch {}
-    setStored({ key, ids: next });
-  }, [browse, history, key, visibleIds]);
+    const ids = [...new Set([...readSeen(key),...visibleIds.split(',').map(Number)])].slice(-1000);
+    try { localStorage.setItem(key,JSON.stringify(ids)); } catch {}
+    setStored({key,ids});
+  },[browse,history,key,visibleIds]);
 
-  const title = people ? '摇队友' : '组队大厅';
-  return <>
-    <TeamTabs active={people ? 'people' : 'teams'} />
-    <header className="ph"><h1>{title}</h1><p className="sub">
-      {people ? '按组队偏好和分工互补，推荐还没有队伍的同学。'
-        : '查看招募中和已成队的队伍。招募中的队伍可以申请加入。'}
-    </p></header>
+  return <section className="lobby-page">
+    <header className="page-mast"><div><h1>组队大厅</h1><p>队友名册 · 按分工、方向和技能认识正在找队的同学。</p></div>
+      {browse && <div className="roster-count"><UsersRound size={24}/><strong>{state.people.length}</strong><span>位同学</span></div>}</header>
     {browse ? <>
-      <nav className="segtabs" aria-label="推荐记录">
-        <button type="button" className={history ? '' : 'on'} onClick={() => { setHistory(false); setPage(0); }}>推荐</button>
-        <button type="button" className={history ? 'on' : ''} onClick={() => { setHistory(true); setPage(0); }}>看过的</button>
+      <div className="directory-tools"><nav className="segtabs" aria-label="名册浏览记录">
+        {[['推荐',false],['看过的',true]].map(([label,selected])=><button key={label} type="button" className={history===selected?'on':''}
+          aria-pressed={history===selected} onClick={()=>{setHistory(selected);setPage(0);}}>{label}</button>)}
       </nav>
-      <div className="toolbar match-toolbar">
-        <input type="search" aria-label={people ? '搜索队友' : '搜索队伍'}
-          placeholder={people ? '搜索姓名、专业或技能' : '搜索队名、方向或技能'}
-          value={query} onChange={(event) => { setQuery(event.target.value); setPage(0); }} />
-        {!people && <SelectBox aria-label="筛选组队状态" value={teamStatus}
-          onChange={(event) => { setTeamStatus(event.target.value); setPage(0); }}>
-          <option value="">全部队伍</option><option value="open">招募中</option><option value="completed">已成队</option>
-        </SelectBox>}
-        <SelectBox aria-label="筛选分工" value={role} onChange={(event) => { setRole(event.target.value); setPage(0); }}>
-          <option value="">全部分工</option>{roles.map((item) => <option key={item}>{item}</option>)}
-        </SelectBox>
-        <SelectBox aria-label="筛选赛题" value={track} onChange={(event) => { setTrack(event.target.value); setPage(0); }}>
-          <option value="">全部赛题</option>
-          {tracks.map((item) => <option key={item} value={item}>{trackLabels[item]}</option>)}
-        </SelectBox>
-        <SelectBox aria-label="筛选参赛目标" value={goal} onChange={(event) => { setGoal(event.target.value); setPage(0); }}>
-          <option value="">全部参赛目标</option>
-          {goals.map((item) => <option key={item} value={item}>{goalLabels[item]}</option>)}
-        </SelectBox>
-      </div>
+      <div className="toolbar match-toolbar"><input type="search" aria-label="搜索队友" placeholder="搜索姓名、专业或技能"
+        value={query} onChange={event=>{setQuery(event.target.value);setPage(0);}}/>
+        {[[role,setRole,roles,null,'分工'],[track,setTrack,tracks,trackLabels,'赛题'],[goal,setGoal,goals,goalLabels,'参赛目标']].map(([value,setValue,options,labels,title])=>
+          <SelectBox key={title} aria-label={'筛选'+title} value={value} onChange={event=>{setValue(event.target.value);setPage(0);}}>
+            <option value="">{'全部'+title}</option>{options.map(v=><option key={v} value={v}>{labels?.[v] ?? v}</option>)}
+          </SelectBox>)}
+      </div></div>
       {visible.length ? <>
-        <div className="row pager match-pager">
-          <Button variant="outline" className="sm" disabled={visiblePage === 0} onClick={() => setPage(visiblePage - 1)}>← 上一页</Button>
-          <span className="muted small" aria-live="polite">第 {visiblePage + 1} / {pageCount} 页</span>
-          <Button className="sm" disabled={visiblePage + 1 === pageCount} onClick={() => setPage(visiblePage + 1)}>下一页 →</Button>
-        </div>
-        <div className="list">{visible.map(({ entry, reasons }) => {
-          const pending = state.requests.some((request) => request.status === 'pending' &&
-            (people ? request.teamId === state.myTeam?.id && request.userId === entry.id : request.teamId === entry.id));
-          const canDirectInvite = canInvite && state.myTeam.openings.length;
-          const connected = people && state.connections?.some((request) => ['pending', 'accepted'].includes(request.status) &&
-            (request.senderId === entry.id || request.recipientId === entry.id));
-          const kind = people ? canDirectInvite ? 'invite' : 'connect' : 'apply';
-          const actionLabel = pending || (kind === 'connect' && connected) ? null : people
-            ? canDirectInvite ? '邀请加入' : '申请交换联系方式'
-            : state.myTeam || entry.completed || !entry.recruiting ? null : '申请加入';
-          return <MatchCard key={entry.id} {...{ entry, reasons, people, actionLabel }}
-            onAction={() => launch({ kind, id: entry.id })}
-            onDetail={() => show({ kind: people ? 'person' : 'team', id: entry.id })} />;
+        <div className="roster-list">{visible.map(({entry,reasons})=>{
+          const pending = state.requests.some(r=>r.status==='pending' && r.teamId===state.myTeam?.id && r.userId===entry.id);
+          const connected = state.connections?.some(r=>['pending','accepted'].includes(r.status) && (r.senderId===entry.id || r.recipientId===entry.id));
+          const actionLabel = pending || (!canInvite && connected) ? null : canInvite ? '邀请加入' : '申请交换联系方式';
+          return <MatchCard key={entry.id} {...{entry,reasons,actionLabel}} onDetail={()=>show({kind:'person',id:entry.id})}
+            onAction={()=>launch({kind:canInvite?'invite':'connect',id:entry.id})}/>;
         })}</div>
-      </> : <Empty title={history ? '暂无符合条件的浏览记录' : '暂时没有符合条件的推荐'} />}
-    </> : <div className="card hi narrow top-offset">
-      <h2>{state.viewer ? '先填一下组队偏好' : '登录后查看推荐'}</h2>
-      <p className="muted small">系统会按你的分工、参赛目标和协作方式推荐合适的搭档。</p>
-      <div className="row match-actions"><Button onClick={() => state.viewer ? go('prefs') : show({ kind: 'login' })}>
-        {state.viewer ? '去填组队偏好 →' : '登录'}
-      </Button></div>
-    </div>}
-  </>;
+        <div className="row pager match-pager"><Button variant="outline" className="sm" disabled={visiblePage===0} onClick={()=>setPage(visiblePage-1)}>← 上一页</Button>
+          <span className="mono small" aria-live="polite">{visiblePage+1} / {pageCount}</span>
+          <Button variant="outline" className="sm" disabled={visiblePage+1===pageCount} onClick={()=>setPage(visiblePage+1)}>下一页 →</Button></div>
+      </> : <Empty title={history?'暂无符合条件的浏览记录':'暂时没有符合条件的队友'}/>}
+    </> : <Empty title={state.viewer?'完善个人资料后查看名册':'登录后查看队友名册'} action={<Button onClick={()=>state.viewer?go('prefs'):show({kind:'login'})}>{state.viewer?'编辑个人资料':'登录'}</Button>}/>}
+  </section>;
 }

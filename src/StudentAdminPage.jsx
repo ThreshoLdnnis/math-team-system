@@ -16,7 +16,7 @@ export function StudentAdminPage() {
   }, []);
 
   return <section>
-    <header className="ph"><h1>学号管理</h1></header>
+    <header className="ph"><h2>学号管理</h2></header>
     {error ? <p className="form-error" role="alert">{error}</p> : !students ?
       <p className="loading" role="status">正在加载学号…</p> : students.length ?
         <div className="tbl top-offset">

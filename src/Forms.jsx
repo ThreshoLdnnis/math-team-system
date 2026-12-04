@@ -4,6 +4,7 @@ import { collaborationOptions, defaultSchool, exchangeModes, goalLabels, goals, 
   trackLabels, tracks } from '../shared/options.js';
 import { AdvisorFields } from './AdvisorFields.jsx';
 import { ResumeLink, ResumePanel } from './ResumePanel.jsx';
+import { CardFace } from './pack/TeammateCard.jsx';
 import { api } from './api.js';
 import { Button, Choices, Empty, Field, Form, RoleChip, SelectBox, useSubmit } from './ui.jsx';
 
@@ -66,11 +67,11 @@ export function ProfilePage({ viewer, show, onSave, onResumeChange }) {
   const [studentId, setStudentId] = useState('');
   return <section>
     <header className="ph">
-      <p className="kk">摇队友</p><h1>组队偏好</h1>
-      <p className="sub">在这里一次填好报名资料和组队偏好。</p>
+      <a className="back-profile" href="#/profile">← 个人主页</a><h1>编辑个人资料</h1>
+      <p className="sub">填写队友会看到的姓名、分工和技能。勾选「加入队友卡池」并保存，其他同学就有机会抽到你。</p>
     </header>
-    {!viewer ? <Empty title="登录后填写组队偏好" action={<Button onClick={() => show({ kind: 'login' })}>登录</Button>} /> :
-      <Form key={viewer.id} className="card top-offset" label="保存" secondary={<a className="btn ghost" href="#/people">返回找队友</a>}
+    {!viewer ? <Empty title="登录后填写报名卡" action={<Button onClick={() => show({ kind: 'login' })}>登录报名</Button>} /> :
+      <Form key={viewer.id} className="card top-offset signup-card" label="保存个人资料" secondary={<a className="btn ghost" href="#/profile">返回个人主页</a>}
         onSubmit={async ({ name, gender, enrollmentYear, phone, wechat, ...values }) => {
           await onSave({ ...values, visible: values.visible === 'on',
             name, registration: { gender, enrollmentYear, phone, wechat } });
@@ -116,7 +117,7 @@ export function ProfilePage({ viewer, show, onSave, onResumeChange }) {
         <Field label="个人介绍"><textarea name="bio" maxLength={300} defaultValue={profile?.bio}
           rows={4} placeholder="可以写下你的经验和对队友的期待" /></Field>
         <label className="check f check-row"><input type="checkbox" name="visible" defaultChecked={!!profile?.visible} />
-          <span><strong>公开队友名片</strong><small>未入队时，其他登录用户可在「寻找队友」看到你的名片并邀请你。</small></span>
+          <span><strong>加入队友卡池</strong><small>未入队时向其他登录同学公开名片，可被抽取或在名册中找到。入队后自动移出，取消勾选并保存也可退出。</small></span>
         </label>
       </Form>}
     {viewer && <ResumePanel viewer={viewer} onChange={onResumeChange} />}
@@ -151,7 +152,7 @@ export function TeamForm({ team, profile, advisors, onSave }) {
     <Field label="招募介绍"><textarea name="description" rows={4} required maxLength={360}
       defaultValue={team?.description} placeholder="介绍队伍已有经验、备赛计划和想找的队友。" /></Field>
     <label className="check f check-row"><input type="checkbox" name="recruiting" defaultChecked={team?.recruiting ?? true} />
-      <span><strong>在大厅公开招募</strong><small>关闭后，待处理的申请与邀请将失效，仍可用邀请码组队。</small></span>
+      <span><strong>开放组队招募</strong><small>关闭后，待处理的申请与邀请将失效，仍可用邀请码组队。</small></span>
     </label>
     <p className="form-note">加入同一支队伍后，队员可查看彼此的邮箱。</p>
   </Form>;
@@ -230,21 +231,24 @@ export function TeamDetail({ team, viewer, myTeam, requests, show, launch, go })
   </div>;
 }
 
-export function PersonDetail({ person, state, launch, show, go }) {
+export function PersonDetail({ person, skin, state, launch, show, go }) {
   const { viewer, myTeam } = state;
   const canInvite = myTeam && myTeam.captainId === viewer?.id && myTeam.recruiting && myTeam.openings.length > 0;
   const existing = state.connections?.some((request) => ['pending', 'accepted'].includes(request.status) &&
     (request.senderId === person.id || request.recipientId === person.id));
-  return <div className="detail">
-    <p className="detail-meta">{[person.school, person.grade, person.major,
-      person.track, person.goal, person.collaboration].filter(Boolean).join(' · ')}</p>
-    <div><RoleChip role={person.role} />{person.skills && <p className="detail-skills">{person.skills}</p>}</div>
+  return <div className="detail person-inspect">
+    <div className="mate-card inspect-portrait" aria-hidden="true"><CardFace person={person} skinId={skin}/></div>
+    <div className="inspect-copy">
+    <p className="detail-meta">{[person.school, person.grade, person.major].filter(Boolean).join(' · ')}</p>
+    <p>{[person.role,person.track,person.goal,person.collaboration].filter(Boolean).join(' · ')}</p>
+    {person.skills && <p className="detail-skills"><strong>擅长</strong>　{person.skills}</p>}
     {person.bio && <p className="long-text">{person.bio}</p>}
     <div className="row form-actions">
       {!!person.hasResume && <ResumeLink userId={person.id} className="btn" />}
       {canInvite && <Button onClick={() => launch({ kind: 'invite', id: person.id })}>邀请入队</Button>}
       {existing ? <Button variant="outline" onClick={() => { show(null); go('inbox'); }}>查看交换记录</Button> :
         <Button variant={canInvite ? 'outline' : 'primary'} onClick={() => launch({ kind: 'connect', id: person.id })}>申请交换联系方式</Button>}
+    </div>
     </div>
   </div>;
 }
@@ -253,7 +257,7 @@ export function ContactExchangeForm({ modes, preferredMode, viewer, onEditProfil
   const [mode, setMode] = useState(modes.includes(preferredMode) ? preferredMode : modes[0]);
   const missingWechat = exchangeModes[mode].fields.includes('wechat') && !viewer.registration?.wechat;
   return <Form label="发送申请" submitDisabled={missingWechat} onSubmit={onSend}>
-    <p className="muted small">对方同意后，双方可在「通知」看到彼此为本次交换提供的项目。</p>
+    <p className="muted small">对方同意后，双方可在「个人主页 → 申请与通知」看到彼此为本次交换提供的项目。</p>
     <Field label="交换项目"><SelectBox name="exchangeMode" value={mode} onChange={(event) => setMode(event.target.value)}>
       {modes.map((value) => <option key={value} value={value}>{exchangeModes[value].label}</option>)}
     </SelectBox></Field>

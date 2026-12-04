@@ -1,7 +1,6 @@
 import { availableExchangeModes, exchangeModes, missingRegistrationField, statusLabels } from '../shared/options.js';
 import { AdvisorInfo } from './AdvisorFields.jsx';
 import { MemberSlots } from './Forms.jsx';
-import { TeamTabs } from './TeamTabs.jsx';
 import { Button, Empty, RoleChip, useSubmit } from './ui.jsx';
 
 function RequestRow({ entry, onResolve, onEditProfile, onExchange, viewer }) {
@@ -76,31 +75,27 @@ export function MyTeam({ state, inboxOnly, show, launch, go, onResolve, notify }
   }
 
   return <section>
-    {!inboxOnly && <TeamTabs active="team" />}
-    {inboxOnly ? <header className="ph"><h1>通知</h1><p className="sub">处理队友发来的申请和邀请。</p></header> : <>
-      {myTeam && <p className="kk">我的队伍</p>}
-      <h1>{myTeam?.name ?? '组队'}</h1>
-      {!myTeam && <p className="sub">最多 3 人一队，可以跨校。先选一个开始：</p>}
-      <div className="rule" />
-    </>}
-    {!viewer ? <Empty title="登录后查看你的队伍" action={<Button onClick={() => show({ kind: 'login' })}>登录</Button>} /> :
+    <header className="team-heading"><h2>{inboxOnly ? '申请与通知' : myTeam?.name ?? '我的队伍'}</h2>
+      {!inboxOnly && viewer && !myTeam && <p className="sub">你还没有加入队伍。可以建队，或用邀请码加入。</p>}
+    </header>
+    {!viewer ? <Empty title="登录后查看组队信息" action={<Button onClick={() => show({ kind: 'login' })}>登录</Button>} /> :
       <>
         {!inboxOnly && (myTeam ? <>
           <div className="row team-summary">
             <span className="pill">{myTeam.track}</span><span className="pill">{myTeam.members.length}/3 人</span>
             {myTeam.openings.length ? <span className="pill warn">还差 {myTeam.openings.length} 人成队</span>
               : <span className="pill ok">已成队</span>}
-            {!myTeam.recruiting && <span className="pill">未在广场公开</span>}
+            {!myTeam.recruiting && <span className="pill">已关闭招募</span>}
           </div>
           {captain && !!myTeam.openings.length && <div className="card hi invite-step">
-            <h2>下一步：拉人进队（还差 {myTeam.openings.length} 人成队）</h2>
+            <h2>邀请队员 · 还差 {myTeam.openings.length} 人</h2>
             <div className="grid2 invite-options">
               <div><b>发给认识的人</b><p className="muted small">把邀请链接或邀请码发给想一起参赛的人。</p>
                 <div className="row match-actions"><span className="code">{myTeam.inviteCode}</span></div>
                 <div className="row match-actions"><Button className="sm" onClick={copyCode}>复制邀请链接</Button>
                   <Button variant="plain" className="sm" onClick={() => show({ kind: 'regenerate' })}>换一个邀请码</Button></div></div>
               <div><b>还没找到人？</b><p className="muted small">去看系统推荐的队友，看中了直接邀请。</p>
-                <div className="row match-actions"><Button variant="outline" className="sm" onClick={() => go('people')}>摇队友 →</Button></div></div>
+                <div className="row match-actions"><Button variant="outline" className="sm" onClick={() => go('pack')}>抽卡找队友 →</Button></div></div>
             </div>
           </div>}
           <div className="grid2">
@@ -126,9 +121,9 @@ export function MyTeam({ state, inboxOnly, show, launch, go, onResolve, notify }
             <p className="muted small">已经有想法，或者已经有想一起参赛的人。建好队伍后，可以分享邀请链接或摇队友。</p>
             <div className="row match-actions"><Button className="sm" onClick={() => launch({ kind: 'create' })}>建一支队伍 →</Button></div></div>
           <div className="card choice"><h2>我想加入一支队伍</h2>
-            <p className="muted small">有邀请码就直接加入。也可以看看还缺人的队伍，找到合适的再申请。</p>
+            <p className="muted small">有邀请码就直接加入。还没找到伙伴时，可以先到名册认识同学。</p>
             <div className="row match-actions"><Button variant="outline" className="sm" onClick={() => launch({ kind: 'join' })}>输入邀请码</Button>
-              <Button variant="plain" className="sm" onClick={() => go('home')}>找队伍加入 →</Button></div></div>
+              <Button variant="plain" className="sm" onClick={() => go('directory')}>浏览队友名册 →</Button></div></div>
         </div>)}
         <section className="team-requests" aria-labelledby="request-heading">
           <h2 id="request-heading">申请与邀请</h2>
