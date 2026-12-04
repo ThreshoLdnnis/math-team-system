@@ -142,6 +142,7 @@ export function createApp({
     };
   }
 
+  api.get('/advisors', signedIn(() => ({ advisors: store.listAdvisors() })));
   api.put('/profile', signedIn((userId, req) => store.saveProfile(userId, body(req))));
   api.put('/profile/resume', (req, res, next) => {
     res.locals.resumeOwner = requireViewer(req).id;

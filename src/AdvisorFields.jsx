@@ -5,15 +5,21 @@ function directoryName(advisor) {
   return advisor.alternateName ? `${advisor.name}（${advisor.alternateName}）` : advisor.name;
 }
 
-export function AdvisorInfo({ advisor }) {
+export function AdvisorInfo({ advisor, pageCard = false }) {
   const affiliation = [advisor.title, advisor.department].filter(Boolean).join(' · ');
   const contacts = advisor.contacts ?? (advisor.contact ? [{ label: '联系方式', value: advisor.contact }] : []);
   return <div className="advisor-info">
-    <p><strong>{directoryName(advisor)}</strong></p>
+    {pageCard ? <h2>{directoryName(advisor)}</h2> : <p><strong>{directoryName(advisor)}</strong></p>}
     {affiliation && <p className="muted small">{affiliation}</p>}
     {advisor.focus && <p className="small long-text">研究方向或简介 · {advisor.focus}</p>}
     {advisor.guidance && <p className="small">数模指导方向 · {advisor.guidance}</p>}
-    {contacts.map(({ label, value }) => <p className="small long-text" key={`${label}-${value}`}>{label} · {value}</p>)}
+    {contacts.length > 0 && <dl className="advisor-contacts">
+      {contacts.map(({ label, value }) => <div key={`${label}-${value}`}>
+        <dt>{label}</dt>
+        <dd>{/^[a-z\d._%+-]+@[a-z\d.-]+\.[a-z]{2,}$/i.test(value) ? <a href={`mailto:${value}`}>{value}</a> : value}</dd>
+      </div>)}
+    </dl>}
+    {pageCard && !contacts.length && <p className="muted small">暂无联系方式</p>}
   </div>;
 }
 

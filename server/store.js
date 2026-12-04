@@ -319,6 +319,9 @@ export function openStore(path, demo = false, advisorPath) {
 
   return {
     db, get, all, run, transaction, getState,
+    listAdvisors() {
+      return [...advisorsById.values()];
+    },
     saveResume(userId, filename, pdf) {
       run(`INSERT INTO resumes (userId, filename, pdf) VALUES (?, ?, ?)
         ON CONFLICT(userId) DO UPDATE SET filename = excluded.filename, pdf = excluded.pdf`, userId, filename, pdf);

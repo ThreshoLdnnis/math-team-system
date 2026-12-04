@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 import { siteName } from '../shared/options.js';
+import { AdvisorsPage } from './AdvisorsPage.jsx';
 import { api } from './api.js';
 import { Market } from './Market.jsx';
 import { MyTeam } from './MyTeam.jsx';
@@ -11,7 +12,7 @@ import { Button, Dialog, Empty, Field, Form } from './ui.jsx';
 
 const pages = [
   ['home', '#/teams'], ['people', '#/people'],
-  ['team', '#/team'], ['prefs', '#/prefs'], ['inbox', '#/inbox'],
+  ['team', '#/team'], ['prefs', '#/prefs'], ['advisors', '#/advisors'], ['inbox', '#/inbox'],
   ['admin', '#/admin'], ['admin-students', '#/admin/students'],
 ];
 const requiresTeamless = ['create', 'join', 'apply'];
@@ -24,6 +25,7 @@ function Header({ page, viewer, onLogin, onLogout }) {
     <nav id="nav" aria-label="主导航">
       <a href="#/team" className={['team', 'home', 'people'].includes(page) ? 'on' : undefined}>组队</a>
       <a href="#/prefs" className={page === 'prefs' ? 'on' : undefined}>组队偏好</a>
+      <a href="#/advisors" className={page === 'advisors' ? 'on' : undefined}>导师介绍</a>
       <a href="#/inbox" className={page === 'inbox' ? 'on' : undefined}>通知</a>
       <a href="#/admin" className={['admin', 'admin-students'].includes(page) ? 'on' : undefined}>
         {viewer?.isAdmin ? '组队管理' : '管理员登录'}
@@ -210,13 +212,14 @@ export function App() {
     }}>跳转到正文</a>
     <Header page={page} viewer={state?.viewer} onLogin={() => show({ kind: 'login' })} onLogout={logout} />
     <main id="main-content" tabIndex={-1}>
-      {state && !state.demo && !state.viewer && !['admin', 'admin-students'].includes(page) ? <section className="card narrow">
+      {state && !state.demo && !state.viewer && !['admin', 'admin-students', 'advisors'].includes(page) ? <section className="card narrow">
         <h1>选手平台</h1><p className="sub">报名、组队、找队友都在这里。</p>
         <div className="top-offset"><LoginForm state={state} onLogin={refresh} /></div>
       </section> : state ? <>
         {(page === 'home' || page === 'people') && <Market key={page} people={page === 'people'} {...{ state, launch, show, go }} />}
         {(page === 'team' || page === 'inbox') && <MyTeam inboxOnly={page === 'inbox'} {...{ state, show, launch, go, notify }}
           onResolve={(id, action, connection) => update(`/${connection ? 'connections' : 'requests'}/${id}`, 'POST', { action }, '已处理。')} />}
+        {page === 'advisors' && <AdvisorsPage key={state.viewer?.id} viewer={state.viewer} onLogin={() => show({ kind: 'login' })} />}
         {page === 'admin' && (state.viewer?.isAdmin ? <TeamAdminPage key={state.viewer.id} /> : <section className="card narrow">
           <h1>管理员登录</h1>
           <div className="top-offset"><LoginForm key="administrator" state={state} adminOnly onLogin={refresh} /></div>
@@ -237,7 +240,7 @@ export function App() {
         refresh().catch((error) => setLoadError(error.message))}>重试</Button>} /> :
         <p className="loading" role="status">正在加载组队站…</p>}
     </main>
-    <footer className="foot"><span>{siteName}</span>{state?.demo && <span>本地演示 · 虚构资料</span>}</footer>
+    <footer className="foot"><span>{siteName}</span>{state?.demo && <span>本地演示 · 组队数据为虚构</span>}</footer>
     {notice && <div className="toast" role="status"><Check size={19} aria-hidden="true" />{notice}</div>}
     {dialog && <Dialog key={`${modal.kind}-${modal.id ?? ''}`} title={dialog[0]} onClose={() => show(null)}>{dialog[1]}</Dialog>}
   </>;

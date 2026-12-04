@@ -28,7 +28,7 @@ npm run demo
 
 使用隔离的虚构数据预览管理后台时，可将演示实例的 `DEMO_DB_PATH` 设为 `:memory:`，并将 `ADMIN_EMAILS` 设为 `admin@mcm.example`。
 
-创建或编辑队伍时可从内置名单选择 11 位老师，也可手动填写名单外的导师。内置名单提供姓名。部署时可把完整的社团导师名录保存到 `data/advisors.json`，或通过 `ADVISORS_PATH` 指定文件位置，重启后生效。字段格式见 `server/advisors.example.json`。完整名录、数据库和 `.env` 保存在本地，供部署实例读取。
+创建或编辑队伍时可从导师名录选择老师，也可手动填写名单外的导师。登录后可在导航栏的「导师介绍」中浏览 11 位老师的资料及联系方式，按姓名、院系或研究方向搜索。内置名录提供导师介绍和材料中明确标为公开或院系咨询的邮箱。部署时可把完整的社团导师名录保存到 `data/advisors.json`，或通过 `ADVISORS_PATH` 指定文件位置，重启后生效。字段格式见 `server/advisors.example.json`。完整名录、数据库和 `.env` 保存在本地，供部署实例读取。
 
 ## 前端来源
 

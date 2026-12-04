@@ -262,6 +262,12 @@ test('a captain can choose a directory advisor or add a custom advisor for their
     assert.ok(available.length >= 2);
     assert.ok(available.every((advisor) => !Object.hasOwn(advisor, 'contacts')));
     assert.deepEqual((await guest('/state')).data.advisors, []);
+    assert.equal((await guest('/advisors')).status, 401);
+    const directory = await owner('/advisors');
+    assert.equal(directory.status, 200);
+    assert.deepEqual(directory.data.advisors.map(({ id }) => id), available.map(({ id }) => id));
+    assert.equal(directory.data.advisors[0].guidance, available[0].guidance);
+    assert.deepEqual(directory.data.advisors[0].contacts, [{ label: '演示邮箱', value: 'advisor@example.test' }]);
 
     const draft = { name: '导师功能测试队', school: '测试学校', role: '编程', track: 'C题',
       goal: '扎实完赛', collaboration: '线上协作', description: '测试队伍', recruiting: true };
@@ -283,6 +289,7 @@ test('a captain can choose a directory advisor or add a custom advisor for their
     assert.equal((await owner(`/teams/${teamId}`, 'PUT', { ...draft, advisor: custom })).status, 200);
     assert.equal((await owner(`/teams/${teamId}`, 'PUT', draft)).status, 200);
     assert.equal((await owner('/state')).data.myTeam.advisor.name, '王老师');
+    assert.deepEqual((await owner('/advisors')).data.advisors, directory.data.advisors);
 
     const formerTeamId = (await teammate('/state')).data.myTeam.id;
     assert.equal((await teammate(`/teams/${formerTeamId}/disband`, 'POST')).status, 200);

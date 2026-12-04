@@ -44,6 +44,16 @@ input:not([type]) { width: 100%; min-height: 46px; background: #fff; border: 1px
 .member-role-edit:hover { background: var(--sub); border-color: var(--dim); }
 .advisor-info { display: grid; gap: 4px; margin-top: 8px; overflow-wrap: anywhere; }
 .advisor-info .long-text { margin-top: 0; }
+.advisor-contacts { display: grid; gap: 4px; margin-top: 8px; font-size: 13px; }
+.advisor-contacts div { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.advisor-contacts dt { color: var(--dim); }
+.advisor-contacts dd { min-width: 0; }
+.advisor-search { max-width: 420px; }
+.advisor-directory { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.advisor-directory .card { margin: 0; }
+.advisor-directory .advisor-info, .advisor-directory h2 { margin: 0; }
+.advisor-directory h2 { font-size: 18px; }
+@media (max-width: 720px) { .advisor-directory { grid-template-columns: minmax(0, 1fr); } }
 .detail .member { margin-top: 8px; }
 .detail-meta { color: var(--dim); margin-bottom: 12px; }
 .detail h3, .detail-skills { margin-top: 12px; }
