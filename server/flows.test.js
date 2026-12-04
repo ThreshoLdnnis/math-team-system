@@ -77,23 +77,79 @@ test('a rotated code expires and a seat can be occupied only once', async () => 
   });
 });
 
-test('the team invitation and mutual contact exchange have separate consent', async () => {
-  await withDemo(async ({ login }) => {
+test('only mutual consent exchanges submitted phone and WeChat details', async () => {
+  await withDemo(async ({ guest, login }) => {
     const captain = await login('captain');
     const member = await login('member');
-    const team = (await captain('/state')).data.myTeam;
+    const thirdParty = await login('admin');
+    const captainState = (await captain('/state')).data;
+    const team = captainState.myTeam;
     const memberState = (await member('/state')).data;
-    assert.equal((await captain(`/people/${memberState.viewer.id}/connect`, 'POST', {})).status, 200);
+    const captainContact = { phone: '00010010001', wechat: 'demo_captain' };
+    const memberContact = { phone: '00020020002', wechat: 'demo_member' };
+    const endpoint = `/people/${memberState.viewer.id}/connect`;
+    assert.equal((await captain(endpoint, 'POST', {})).status, 409);
+    assert.equal((await captain('/profile', 'PUT', { ...captainState.viewer.profile, registration: captainContact })).status, 200);
+    assert.equal((await captain(endpoint, 'POST', {})).status, 200);
     const pending = (await member('/state')).data.connections[0];
     assert.equal(pending.email, null);
-    assert.equal((await member(`/connections/${pending.id}`, 'POST', { action: 'accept' })).status, 200);
-    assert.equal((await captain('/state')).data.connections[0].email, memberState.viewer.email);
+    assert.equal(pending.phone, null);
+    assert.equal(pending.wechat, null);
+    const accept = (client) => client(`/connections/${pending.id}`, 'POST', { action: 'accept' });
+    assert.equal((await accept(captain)).status, 403);
+    assert.equal((await accept(member)).status, 409);
+    assert.equal((await member('/profile', 'PUT', { ...memberState.viewer.profile, visible: true, registration: memberContact })).status, 200);
+    assert.equal((await accept(member)).status, 200);
+    const toCaptain = (await captain('/state')).data.connections[0];
+    assert.equal(toCaptain.email, memberState.viewer.email);
+    assert.equal(toCaptain.phone, memberContact.phone);
+    assert.equal(toCaptain.wechat, memberContact.wechat);
+    const toMember = (await member('/state')).data.connections[0];
+    assert.equal(toMember.phone, captainContact.phone);
+    assert.equal(toMember.wechat, captainContact.wechat);
+    for (const client of [guest, thirdParty]) {
+      const { data } = await client('/state');
+      assert.doesNotMatch(JSON.stringify(data), /00010010001|00020020002|demo_captain|demo_member/);
+    }
+    assert.equal((await member('/profile', 'PUT', { ...memberState.viewer.profile, visible: true,
+      registration: { phone: '00030030003' } })).status, 200);
+    assert.equal((await member('/state')).data.viewer.registration.wechat, memberContact.wechat);
+    assert.equal((await captain('/state')).data.connections[0].phone, memberContact.phone);
+    assert.equal((await captain(endpoint, 'POST', {})).status, 409);
     assert.equal((await captain('/requests', 'POST', {
       kind: 'invitation', teamId: team.id, userId: memberState.viewer.id, role: '编程',
     })).status, 200);
     const invitation = (await member('/state')).data.requests[0];
     assert.equal((await member(`/requests/${invitation.id}`, 'POST', { action: 'accept' })).status, 200);
     assert.equal((await member('/state')).data.myTeam.id, team.id);
+  }, { adminEmails: 'admin@mcm.example' });
+});
+
+test('previous email exchanges can request phone sharing with separate consent', async () => {
+  await withDemo(async ({ store, login }) => {
+    const captain = await login('captain');
+    const member = await login('member');
+    const first = (await captain('/state')).data.viewer;
+    const second = (await member('/state')).data.viewer;
+    const legacy = store.run(`INSERT INTO connections (senderId, recipientId, message, status, createdAt)
+      VALUES (?, ?, '', 'accepted', ?)`, first.id, second.id, Date.now() - 1000);
+    await captain('/profile', 'PUT', { ...first.profile, registration: { phone: '00040040004', wechat: 'test_captain' } });
+    await member('/profile', 'PUT', { ...second.profile, registration: { phone: '00050050005' } });
+    const oldRecord = (await member('/state')).data.connections[0];
+    assert.equal(oldRecord.email, first.email);
+    assert.equal(oldRecord.sharesPhone, 0);
+    assert.equal(oldRecord.phone, null);
+    assert.equal(oldRecord.wechat, null);
+
+    // The former recipient can start a new exchange even after the other user has joined a team.
+    assert.equal((await member(`/people/${first.id}/connect`, 'POST', {})).status, 200);
+    const pending = (await captain('/state')).data.connections[0];
+    assert.equal(pending.phone, null);
+    assert.equal((await captain(`/connections/${pending.id}`, 'POST', { action: 'accept' })).status, 200);
+    const history = (await captain('/state')).data.connections;
+    assert.equal(history[0].phone, '00050050005');
+    assert.equal(history[0].wechat, '');
+    assert.equal(history.find(({ id }) => id === Number(legacy.lastInsertRowid)).phone, null);
   });
 });
 

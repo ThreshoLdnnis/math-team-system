@@ -4,7 +4,7 @@ import { MemberSlots } from './Forms.jsx';
 import { TeamTabs } from './TeamTabs.jsx';
 import { Button, Empty, RoleChip, useSubmit } from './ui.jsx';
 
-function RequestRow({ entry, onResolve }) {
+function RequestRow({ entry, onResolve, onFillPhone, onExchange, hasPhone }) {
   const { submit, pending, error } = useSubmit((action) => onResolve(entry.id, action, entry.connection));
   const application = entry.kind === 'application';
   const incoming = entry.connection ? entry.incoming : application === !!entry.asCaptain;
@@ -12,10 +12,16 @@ function RequestRow({ entry, onResolve }) {
   const label = entry.connection ? (incoming ? '想交换联系方式' : '你申请交换联系方式')
     : entry.asCaptain ? (application ? '申请入队' : '收到你的邀请') : (application ? '你已申请' : '邀请你入队');
   const academicDetails = [entry.personGrade, entry.personMajor].filter(Boolean).join(' · ');
+  const needsPhone = entry.connection && entry.sharesPhone && !hasPhone;
   return <li className="request-row">
     <div className="request-info">
       <div className="request-title"><strong>{who}</strong><span>{label}</span>{entry.role && <RoleChip role={entry.role} />}</div>
       {entry.email && <a href={`mailto:${entry.email}`}>{entry.email}</a>}
+      {entry.phone && <p>电话 <a href={`tel:${entry.phone.replace(/[ ()-]/g, '')}`}>{entry.phone}</a></p>}
+      {entry.wechat && <p>微信号 {entry.wechat}</p>}
+      {entry.connection && incoming && entry.status === 'pending' && <p className="muted small">
+        {entry.sharesPhone ? '同意后，双方可查看彼此的电话号码、邮箱和已填写的微信号。' : '同意后，双方可查看彼此的邮箱。'}
+      </p>}
       {!!entry.asCaptain && academicDetails && <p className="muted">{academicDetails}</p>}
       {!!entry.asCaptain && entry.personSkills && <p className="muted">{entry.personSkills}</p>}
       {entry.message && <p className="long-text">{entry.message}</p>}
@@ -27,16 +33,23 @@ function RequestRow({ entry, onResolve }) {
     {entry.status === 'pending' && <div className="request-actions">
       {incoming ? <>
         <Button variant="outline" disabled={pending} onClick={() => submit('decline')}>婉拒</Button>
-        <Button disabled={pending} onClick={() => submit('accept')}>{entry.connection ? '同意交换' : '接受'}</Button>
+        {needsPhone ? <Button onClick={onFillPhone}>先填写电话号码</Button> :
+          <Button disabled={pending} onClick={() => submit('accept')}>{entry.connection ? '同意交换' : '接受'}</Button>}
       </> : <Button variant="outline" disabled={pending} onClick={() => submit('withdraw')}>撤回</Button>}
     </div>}
+    {entry.canUpgrade && <Button variant="outline" onClick={() => onExchange(entry.otherUserId)}>申请交换电话和微信号</Button>}
   </li>;
 }
 
 export function MyTeam({ state, inboxOnly, show, launch, go, onResolve, notify }) {
   const { viewer, myTeam } = state;
-  const requests = inboxOnly ? [...state.requests, ...(state.connections ?? []).map((entry) => ({
-    ...entry, connection: true, incoming: entry.recipientId === viewer?.id,
+  const connections = state.connections ?? [];
+  const otherUser = (entry) => entry.senderId === viewer?.id ? entry.recipientId : entry.senderId;
+  const activePairs = new Set(connections.filter((entry) =>
+    entry.status === 'pending' || (entry.status === 'accepted' && entry.sharesPhone)).map(otherUser));
+  const requests = inboxOnly ? [...state.requests, ...connections.map((entry) => ({
+    ...entry, connection: true, incoming: entry.recipientId === viewer?.id, otherUserId: otherUser(entry),
+    canUpgrade: entry.status === 'accepted' && !activePairs.has(otherUser(entry)),
   }))] : state.requests;
   const captain = myTeam && myTeam.captainId === viewer?.id;
   const [active, history] = [requests.filter((entry) => entry.status === 'pending'),
@@ -109,7 +122,8 @@ export function MyTeam({ state, inboxOnly, show, launch, go, onResolve, notify }
           <h2 id="request-heading">申请与邀请</h2>
           {requests.length ? <ul className="list request-list">
             {[...active, ...history].map((entry) => <RequestRow key={`${entry.connection ? 'contact' : 'team'}-${entry.id}`}
-              entry={entry} onResolve={onResolve} />)}
+              entry={entry} onResolve={onResolve} hasPhone={!!viewer?.registration?.phone}
+              onFillPhone={() => go('prefs')} onExchange={(id) => launch({ kind: 'connect', id })} />)}
           </ul> : <p className="empty">暂无申请或邀请</p>}
         </section>
       </>}

@@ -70,9 +70,9 @@ export function ProfilePage({ viewer, show, onSave, onResumeChange }) {
     </header>
     {!viewer ? <Empty title="登录后填写组队偏好" action={<Button onClick={() => show({ kind: 'login' })}>登录</Button>} /> :
       <Form key={viewer.id} className="card top-offset" label="保存" secondary={<a className="btn ghost" href="#/people">返回找队友</a>}
-        onSubmit={async ({ registrationName, gender, enrollmentYear, phone, ...values }) => {
+        onSubmit={async ({ registrationName, gender, enrollmentYear, phone, wechat, ...values }) => {
           await onSave({ ...values, visible: values.visible === 'on',
-            registration: { name: registrationName, gender, enrollmentYear, phone } });
+            registration: { name: registrationName, gender, enrollmentYear, phone, wechat } });
           setStudentId('');
         }}>
         <div className="form-grid">
@@ -92,6 +92,16 @@ export function ProfilePage({ viewer, show, onSave, onResumeChange }) {
           </Field>
         </div>
         <fieldset className="f">
+          <legend className="lb">联系方式</legend>
+          <p className="form-note contact-note">交换联系方式前请填写电话号码，微信号选填。双方同意后，可在「通知」查看彼此在交换时提供的联系方式。电话号码也用于管理员的报名导出。</p>
+          <div className="form-grid">
+            <Field label="电话号码"><input type="tel" name="phone" autoComplete="tel" maxLength={32}
+              defaultValue={registration?.phone} placeholder="填写手机或联系电话" /></Field>
+            <Field label="微信号（选填）"><input type="text" name="wechat" maxLength={64} autoComplete="off"
+              defaultValue={registration?.wechat} placeholder="填写可用于添加好友的微信号" /></Field>
+          </div>
+        </fieldset>
+        <fieldset className="f">
           <legend className="lb">报名资料（选填，仅本人及管理员可查看）</legend>
           <div className="form-grid">
             <Field label="报名姓名"><input name="registrationName" maxLength={64} defaultValue={registration?.name} /></Field>
@@ -100,7 +110,6 @@ export function ProfilePage({ viewer, show, onSave, onResumeChange }) {
             </SelectBox></Field>
             <Field label="入学年份"><input name="enrollmentYear" inputMode="numeric" maxLength={4}
               pattern="(19|20)[0-9]{2}" placeholder="例如 2026" defaultValue={registration?.enrollmentYear} /></Field>
-            <Field label="电话"><input type="tel" name="phone" autoComplete="tel" maxLength={32} defaultValue={registration?.phone} /></Field>
           </div>
         </fieldset>
         <PreferenceChips label="你想在队伍里负责什么" name="role" options={roles} value={profile?.role} />

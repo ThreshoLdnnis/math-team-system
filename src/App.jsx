@@ -105,11 +105,14 @@ export function App() {
       go('team');
       return notify('你已经在一支队伍里。');
     }
-    if (!snapshot.viewer.profile || !snapshot.viewer.hasStudentId) {
+    const { profile, hasStudentId, registration } = snapshot.viewer;
+    const missing = !profile ? '组队偏好' : !hasStudentId ? '学号' : null;
+    const missingPhone = intent.kind === 'connect' && !registration?.phone;
+    if (missing || missingPhone) {
       setAfterProfile(intent);
       show(null);
       go('prefs');
-      return notify(snapshot.viewer.profile ? '请先填写学号。' : '请先填写组队偏好。');
+      return notify(`请先填写${missing ?? '电话号码'}。`);
     }
     show(intent);
   }
@@ -151,11 +154,15 @@ export function App() {
     }} />];
     if (kind === 'team' && team) return [team.name, <TeamDetail {...{ team, viewer, myTeam, requests, show, launch, go }} />];
     if (kind === 'person' && person) return [person.name, <PersonDetail {...{ person, state, launch, show, go }} />];
-    if (kind === 'connect' && person) return [`向 ${person.name} 申请交换联系方式`,
-      <Form label="发送申请" onSubmit={(body) => finish(`/people/${id}/connect`, 'POST', body, '已发送交换申请。', 'inbox')}>
-        <p className="muted small">对方同意后，你们可以看到彼此的登录邮箱。</p>
-        <Field label="介绍一下自己和来意（选填）"><textarea name="message" rows={4} maxLength={240} /></Field>
-      </Form>];
+    if (kind === 'connect') {
+      const contact = person ?? state.connections.find((entry) => entry.status === 'accepted' &&
+        (entry.senderId === id || entry.recipientId === id));
+      if (contact) return [`向 ${contact.name} 申请交换联系方式`,
+        <Form label="发送申请" onSubmit={(body) => finish(`/people/${id}/connect`, 'POST', body, '已发送交换申请。', 'inbox')}>
+          <p className="muted small">对方同意后，你们可以看到彼此的电话号码、登录邮箱和已填写的微信号。</p>
+          <Field label="介绍一下自己和来意（选填）"><textarea name="message" rows={4} maxLength={240} /></Field>
+        </Form>];
+    }
     if (kind === 'create') return ['创建队伍', <TeamForm profile={profile} advisors={advisors} onSave={async (body) => {
       const next = await finish('/teams', 'POST', body, '队伍已创建。', 'team');
       if (id && next.people.some((candidate) => candidate.id === id) && next.myTeam?.recruiting) {

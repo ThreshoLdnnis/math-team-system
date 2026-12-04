@@ -105,7 +105,8 @@ const schema = `
   );
   CREATE TABLE IF NOT EXISTS registrant_details (
     userId INTEGER PRIMARY KEY REFERENCES profiles(userId) ON DELETE CASCADE,
-    name TEXT NOT NULL, gender TEXT NOT NULL, enrollmentYear TEXT NOT NULL, phone TEXT NOT NULL
+    name TEXT NOT NULL, gender TEXT NOT NULL, enrollmentYear TEXT NOT NULL, phone TEXT NOT NULL,
+    wechat TEXT NOT NULL DEFAULT ''
   );
   CREATE TABLE IF NOT EXISTS resumes (
     userId INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -148,9 +149,14 @@ const schema = `
       CHECK(status IN ('pending', 'accepted', 'declined', 'withdrawn')),
     createdAt INTEGER NOT NULL, CHECK(senderId != recipientId)
   );
-  CREATE UNIQUE INDEX IF NOT EXISTS connections_open
+  CREATE TABLE IF NOT EXISTS connection_contacts (
+    connectionId INTEGER NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+    userId INTEGER NOT NULL REFERENCES users(id), phone TEXT NOT NULL, wechat TEXT NOT NULL,
+    PRIMARY KEY (connectionId, userId)
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS connections_pending
     ON connections(min(senderId, recipientId), max(senderId, recipientId))
-    WHERE status IN ('pending', 'accepted');
+    WHERE status = 'pending';
   CREATE TABLE IF NOT EXISTS sessions (
     tokenHash TEXT PRIMARY KEY, userId INTEGER NOT NULL REFERENCES users(id), expires INTEGER NOT NULL
   );
@@ -185,6 +191,10 @@ export function openStore(path, demo = false, advisorPath) {
     const profileColumns = new Set(all('PRAGMA table_info(profiles)').map(({ name }) => name));
     if (!profileColumns.has('grade')) db.exec("ALTER TABLE profiles ADD COLUMN grade TEXT NOT NULL DEFAULT ''");
     if (!profileColumns.has('major')) db.exec("ALTER TABLE profiles ADD COLUMN major TEXT NOT NULL DEFAULT ''");
+    if (!all('PRAGMA table_info(registrant_details)').some(({ name }) => name === 'wechat')) {
+      db.exec("ALTER TABLE registrant_details ADD COLUMN wechat TEXT NOT NULL DEFAULT ''");
+    }
+    db.exec('DROP INDEX IF EXISTS connections_open');
     if (demo) seedDemo({ get, run });
   });
 
@@ -197,6 +207,7 @@ export function openStore(path, demo = false, advisorPath) {
   }
 
   const profile = (userId) => get('SELECT * FROM profiles WHERE userId = ?', userId);
+  const registrationDetails = (userId) => get('SELECT name, gender, enrollmentYear, phone, wechat FROM registrant_details WHERE userId = ?', userId);
   const hasStudentId = (userId) => !!get('SELECT 1 FROM student_identifiers WHERE userId = ?', userId);
   const membership = (userId) => get('SELECT * FROM memberships WHERE userId = ?', userId);
   const team = (teamId) => get('SELECT * FROM teams WHERE id = ? AND active = 1', teamId);
@@ -212,6 +223,13 @@ export function openStore(path, demo = false, advisorPath) {
     if (!current) throw new InputError('这支队伍已不存在。', 404);
     return current;
   };
+
+  function saveExchangedContact(connectionId, userId) {
+    const details = registrationDetails(userId);
+    if (!details?.phone) throw new InputError('请先在组队偏好中填写电话号码。', 409);
+    run(`INSERT INTO connection_contacts (connectionId, userId, phone, wechat) VALUES (?, ?, ?, ?)`,
+      connectionId, userId, details.phone, details.wechat);
+  }
   const requireCaptain = (userId, teamId) => {
     const current = requireTeam(teamId);
     if (current.captainId !== userId) throw new InputError('仅队长可以执行此操作。', 403);
@@ -268,7 +286,7 @@ export function openStore(path, demo = false, advisorPath) {
     const viewer = user && {
       id: user.id, email: user.email, profile: savedProfile ? publicPreferences(savedProfile) : null,
       hasStudentId: hasStudentId(user.id),
-      registration: savedProfile ? get('SELECT name, gender, enrollmentYear, phone FROM registrant_details WHERE userId = ?', user.id) ?? null : null,
+      registration: savedProfile ? registrationDetails(user.id) ?? null : null,
       resume: get('SELECT filename FROM resumes WHERE userId = ?', user.id) ?? null,
     };
     if (!browse) return { viewer, teams: [], people: [], myTeam: null, requests: [] };
@@ -309,9 +327,12 @@ export function openStore(path, demo = false, advisorPath) {
                  WHERE r.userId = ? OR t.captainId = ? ORDER BY r.createdAt DESC, r.id DESC`,
     user.id, user.id, user.id) : [];
     const connections = user ? all(`SELECT c.id, c.senderId, c.recipientId, c.message, c.status,
-      p.name, CASE WHEN c.status = 'accepted' THEN u.email ELSE NULL END AS email
+      p.name, CASE WHEN c.status = 'accepted' THEN u.email ELSE NULL END AS email,
+      (origin.connectionId IS NOT NULL) AS sharesPhone, shared.phone, shared.wechat
       FROM connections c JOIN users u ON u.id = CASE WHEN c.senderId = ? THEN c.recipientId ELSE c.senderId END
       JOIN profiles p ON p.userId = u.id
+      LEFT JOIN connection_contacts origin ON origin.connectionId = c.id AND origin.userId = c.senderId
+      LEFT JOIN connection_contacts shared ON shared.connectionId = c.id AND shared.userId = u.id AND c.status = 'accepted'
       WHERE c.senderId = ? OR c.recipientId = ? ORDER BY c.createdAt DESC, c.id DESC`,
     user.id, user.id, user.id) : [];
     return { viewer, teams, people, myTeam, requests, relatedTeams, connections, advisors: user ? advisorChoices : [] };
@@ -391,6 +412,7 @@ export function openStore(path, demo = false, advisorPath) {
     saveProfile(userId, body) {
       const studentId = field(body.studentId, '学号', 32, false);
       const registration = body.registration == null ? null : registrationValues(body.registration);
+      const wechat = body.registration?.wechat === undefined ? null : field(body.registration.wechat, '微信号', 64, false);
       transaction(() => {
         if (!studentId && !hasStudentId(userId)) throw new InputError('请填写学号。');
         run(`INSERT INTO profiles (userId, name, school, role, track, goal, availability, skills, bio, visible, grade, major)
@@ -407,6 +429,7 @@ export function openStore(path, demo = false, advisorPath) {
           run(`INSERT INTO registrant_details (userId, name, gender, enrollmentYear, phone) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(userId) DO UPDATE SET name = excluded.name, gender = excluded.gender,
             enrollmentYear = excluded.enrollmentYear, phone = excluded.phone`, userId, ...registration);
+          if (wechat !== null) run('UPDATE registrant_details SET wechat = ? WHERE userId = ?', wechat, userId);
         }
       });
     },
@@ -550,15 +573,20 @@ export function openStore(path, demo = false, advisorPath) {
       const message = field(body.message, '留言', 240, false);
       transaction(() => {
         requireProfile(senderId);
-        if (!profile(recipientId)?.visible || membership(recipientId)) {
+        const existing = all(`SELECT c.status, (origin.connectionId IS NOT NULL) AS sharesPhone FROM connections c
+          LEFT JOIN connection_contacts origin ON origin.connectionId = c.id AND origin.userId = c.senderId
+          WHERE c.status IN ('pending', 'accepted')
+          AND min(c.senderId, c.recipientId) = min(?, ?) AND max(c.senderId, c.recipientId) = max(?, ?)`,
+        senderId, recipientId, senderId, recipientId);
+        if (existing.some((entry) => entry.status === 'pending' || entry.sharesPhone)) {
+          throw new InputError('你们已经交换联系方式，或已有一条待处理的申请。', 409);
+        }
+        if (!existing.length && (!profile(recipientId)?.visible || membership(recipientId))) {
           throw new InputError('该队友当前没有公开招募名片。', 404);
         }
-        const existing = get(`SELECT 1 FROM connections WHERE status IN ('pending', 'accepted')
-          AND min(senderId, recipientId) = min(?, ?) AND max(senderId, recipientId) = max(?, ?)`,
-        senderId, recipientId, senderId, recipientId);
-        if (existing) throw new InputError('你们已经交换邮箱，或已有一条待处理的申请。', 409);
-        run(`INSERT INTO connections (senderId, recipientId, message, createdAt) VALUES (?, ?, ?, ?)`,
+        const { lastInsertRowid } = run(`INSERT INTO connections (senderId, recipientId, message, createdAt) VALUES (?, ?, ?, ?)`,
           senderId, recipientId, message, Date.now());
+        saveExchangedContact(lastInsertRowid, senderId);
       });
     },
     resolveConnection(actorId, connectionId, action) {
@@ -570,6 +598,8 @@ export function openStore(path, demo = false, advisorPath) {
           throw new InputError('你无权处理这条交换申请。', 403);
         }
         if (request.status !== 'pending') throw new InputError('这条交换申请已处理。', 409);
+        if (action === 'accept' && get('SELECT 1 FROM connection_contacts WHERE connectionId = ? AND userId = ?',
+          connectionId, request.senderId)) saveExchangedContact(connectionId, actorId);
         const status = { accept: 'accepted', decline: 'declined', withdraw: 'withdrawn' }[action];
         run('UPDATE connections SET status = ? WHERE id = ?', status, connectionId);
       });
