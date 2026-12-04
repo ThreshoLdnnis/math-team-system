@@ -2,20 +2,28 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 export const exampleAdvisorsFile = fileURLToPath(new URL('./advisors.example.json', import.meta.url));
+const defaultAdvisorsFile = fileURLToPath(new URL('./advisors.default.json', import.meta.url));
 const localAdvisorsFile = fileURLToPath(new URL('../data/advisors.json', import.meta.url));
+
+function readEntries(path) {
+  const entries = JSON.parse(readFileSync(path, 'utf8'));
+  if (!Array.isArray(entries)) throw new Error('导师名录必须是 JSON 数组。');
+  return entries;
+}
 
 function readDirectory(path, demo) {
   try {
-    return readFileSync(path ?? localAdvisorsFile, 'utf8');
+    return readEntries(path ?? localAdvisorsFile);
   } catch (error) {
     if (path || error.code !== 'ENOENT') throw error;
-    return demo ? readFileSync(exampleAdvisorsFile, 'utf8') : '[]';
   }
+  const entries = readEntries(defaultAdvisorsFile);
+  // Retain sample advisors for teams saved in earlier demo databases.
+  return demo ? [...entries, ...readEntries(exampleAdvisorsFile)] : entries;
 }
 
 export function loadAdvisors({ path, demo }) {
-  const entries = JSON.parse(readDirectory(path, demo));
-  if (!Array.isArray(entries)) throw new Error('导师名录必须是 JSON 数组。');
+  const entries = readDirectory(path, demo);
   const byId = new Map();
   const choices = [];
   for (const entry of entries) {

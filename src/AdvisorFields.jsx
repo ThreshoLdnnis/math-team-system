@@ -29,6 +29,7 @@ export function AdvisorFields({ advisor, advisors }) {
       {advisors.map((item) => <option key={item.id} value={item.id}>{directoryName(item)}</option>)}
       <option value="custom">手动填写名单外的老师</option>
     </SelectBox>
+    {!advisors.length && choice !== 'custom' && <p className="hint">当前名单没有预设导师，可以手动填写。</p>}
     {selected && <AdvisorInfo advisor={selected} />}
     <fieldset className="top-offset" hidden={choice !== 'custom'} disabled={choice !== 'custom'}>
       <div className="form-grid">
