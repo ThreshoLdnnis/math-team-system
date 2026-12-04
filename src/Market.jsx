@@ -109,7 +109,7 @@ export function Market({ people, state, launch, show, go }) {
       </nav>
       <div className="toolbar match-toolbar">
         <input type="search" aria-label={people ? '搜索队友' : '搜索队伍'}
-          placeholder={people ? '搜索昵称、专业或技能' : '搜索队名、方向或技能'}
+          placeholder={people ? '搜索姓名、专业或技能' : '搜索队名、方向或技能'}
           value={query} onChange={(event) => { setQuery(event.target.value); setPage(0); }} />
         {!people && <SelectBox aria-label="筛选组队状态" value={teamStatus}
           onChange={(event) => { setTeamStatus(event.target.value); setPage(0); }}>

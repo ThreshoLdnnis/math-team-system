@@ -1,6 +1,6 @@
 import { ArrowRight, Mail, Pencil, UsersRound } from 'lucide-react';
 import { useState } from 'react';
-import { collaborationOptions, defaultSchool, goalLabels, goals, roles, trackLabels, tracks } from '../shared/options.js';
+import { collaborationOptions, defaultSchool, exchangeModes, goalLabels, goals, roles, trackLabels, tracks } from '../shared/options.js';
 import { AdvisorFields } from './AdvisorFields.jsx';
 import { ResumeLink, ResumePanel } from './ResumePanel.jsx';
 import { api } from './api.js';
@@ -70,14 +70,17 @@ export function ProfilePage({ viewer, show, onSave, onResumeChange }) {
     </header>
     {!viewer ? <Empty title="登录后填写组队偏好" action={<Button onClick={() => show({ kind: 'login' })}>登录</Button>} /> :
       <Form key={viewer.id} className="card top-offset" label="保存" secondary={<a className="btn ghost" href="#/people">返回找队友</a>}
-        onSubmit={async ({ registrationName, gender, enrollmentYear, phone, wechat, ...values }) => {
+        onSubmit={async ({ name, gender, enrollmentYear, phone, wechat, ...values }) => {
           await onSave({ ...values, visible: values.visible === 'on',
-            registration: { name: registrationName, gender, enrollmentYear, phone, wechat } });
+            name, registration: { name, gender, enrollmentYear, phone, wechat } });
           setStudentId('');
         }}>
         <div className="form-grid">
-          <Field label="昵称"><input name="name" required maxLength={24}
-            defaultValue={profile?.name} placeholder="队友看到的名字" /></Field>
+          <Field label="真实姓名"><input name="name" required maxLength={64} autoComplete="name"
+            defaultValue={registration?.name || profile?.name} placeholder="填写你的真实姓名"
+            aria-label="真实姓名" aria-describedby="real-name-use" />
+            <span id="real-name-use" className="hint">用于队友名片、队伍名单和报名表。</span>
+          </Field>
           <Field label="学校"><input type="text" value={defaultSchool} readOnly /></Field>
           <Field label="年级"><input name="grade" required maxLength={20}
             defaultValue={profile?.grade} placeholder="例如 大二、研一" /></Field>
@@ -93,9 +96,9 @@ export function ProfilePage({ viewer, show, onSave, onResumeChange }) {
         </div>
         <fieldset className="f">
           <legend className="lb">联系方式</legend>
-          <p className="form-note contact-note">交换联系方式前请填写电话号码，微信号选填。双方同意后，可在「通知」查看彼此在交换时提供的联系方式。电话号码也用于管理员的报名导出。</p>
+          <p className="form-note contact-note">电话号码必填，用于报名导出。微信号选填。发起交换时可以选择共享哪些联系方式。</p>
           <div className="form-grid">
-            <Field label="电话号码"><input type="tel" name="phone" autoComplete="tel" maxLength={32}
+            <Field label="电话号码"><input type="tel" name="phone" required autoComplete="tel" maxLength={32}
               defaultValue={registration?.phone} placeholder="填写手机或联系电话" /></Field>
             <Field label="微信号（选填）"><input type="text" name="wechat" maxLength={64} autoComplete="off"
               defaultValue={registration?.wechat} placeholder="填写可用于添加好友的微信号" /></Field>
@@ -104,7 +107,6 @@ export function ProfilePage({ viewer, show, onSave, onResumeChange }) {
         <fieldset className="f">
           <legend className="lb">报名资料（选填，仅本人及管理员可查看）</legend>
           <div className="form-grid">
-            <Field label="报名姓名"><input name="registrationName" maxLength={64} defaultValue={registration?.name} /></Field>
             <Field label="性别"><SelectBox name="gender" defaultValue={registration?.gender ?? ''}>
               <option value="">请选择</option><option>男</option><option>女</option><option>其他</option>
             </SelectBox></Field>
@@ -253,6 +255,19 @@ export function PersonDetail({ person, state, launch, show, go }) {
         <Button variant={canInvite ? 'outline' : 'primary'} onClick={() => launch({ kind: 'connect', id: person.id })}>申请交换联系方式</Button>}
     </div>
   </div>;
+}
+
+export function ContactExchangeForm({ modes, preferredMode, viewer, onEditProfile, onSend }) {
+  const [mode, setMode] = useState(modes.includes(preferredMode) ? preferredMode : modes[0]);
+  const missingWechat = exchangeModes[mode].fields.includes('wechat') && !viewer.registration?.wechat;
+  return <Form label="发送申请" submitDisabled={missingWechat} onSubmit={onSend}>
+    <p className="muted small">对方同意后，双方可在「通知」看到彼此为本次交换提供的项目。</p>
+    <Field label="交换项目"><SelectBox name="exchangeMode" value={mode} onChange={(event) => setMode(event.target.value)}>
+      {modes.map((value) => <option key={value} value={value}>{exchangeModes[value].label}</option>)}
+    </SelectBox></Field>
+    {missingWechat && <p className="form-note">请先<button className="text-link" type="button" onClick={() => onEditProfile(mode)}>填写微信号</button>。</p>}
+    <Field label="介绍一下自己和来意（选填）"><textarea name="message" rows={4} maxLength={240} /></Field>
+  </Form>;
 }
 
 export function RequestForm({ kind, team, person, userRole, onSend }) {

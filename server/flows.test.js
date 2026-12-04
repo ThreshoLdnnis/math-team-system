@@ -8,6 +8,8 @@ import { trackIncludes } from '../shared/options.js';
 
 async function withDemo(run, options = {}) {
   const { app, store } = createApp({ demo: true, database: ':memory:', advisorPath: exampleAdvisorsFile, ...options });
+  store.run(`INSERT INTO registrant_details (userId, name, gender, enrollmentYear, phone)
+    SELECT userId, name, '', '', printf('%011d', userId) FROM profiles`);
   const server = app.listen(0, '127.0.0.1');
   try {
     await once(server, 'listening');
@@ -78,7 +80,7 @@ test('a rotated code expires and a seat can be occupied only once', async () => 
 });
 
 test('only mutual consent exchanges submitted phone and WeChat details', async () => {
-  await withDemo(async ({ guest, login }) => {
+  await withDemo(async ({ guest, login, store }) => {
     const captain = await login('captain');
     const member = await login('member');
     const thirdParty = await login('admin');
@@ -88,9 +90,12 @@ test('only mutual consent exchanges submitted phone and WeChat details', async (
     const captainContact = { phone: '00010010001', wechat: 'demo_captain' };
     const memberContact = { phone: '00020020002', wechat: 'demo_member' };
     const endpoint = `/people/${memberState.viewer.id}/connect`;
-    assert.equal((await captain(endpoint, 'POST', {})).status, 409);
+    const exchange = { exchangeMode: 'both' };
+    store.run('DELETE FROM registrant_details WHERE userId IN (?, ?)', captainState.viewer.id, memberState.viewer.id);
+    assert.equal((await captain(endpoint, 'POST', {})).status, 400);
+    assert.equal((await captain(endpoint, 'POST', exchange)).status, 409);
     assert.equal((await captain('/profile', 'PUT', { ...captainState.viewer.profile, registration: captainContact })).status, 200);
-    assert.equal((await captain(endpoint, 'POST', {})).status, 200);
+    assert.equal((await captain(endpoint, 'POST', exchange)).status, 200);
     const pending = (await member('/state')).data.connections[0];
     assert.equal(pending.email, null);
     assert.equal(pending.phone, null);
@@ -101,7 +106,7 @@ test('only mutual consent exchanges submitted phone and WeChat details', async (
     assert.equal((await member('/profile', 'PUT', { ...memberState.viewer.profile, visible: true, registration: memberContact })).status, 200);
     assert.equal((await accept(member)).status, 200);
     const toCaptain = (await captain('/state')).data.connections[0];
-    assert.equal(toCaptain.email, memberState.viewer.email);
+    assert.equal(toCaptain.email, null);
     assert.equal(toCaptain.phone, memberContact.phone);
     assert.equal(toCaptain.wechat, memberContact.wechat);
     const toMember = (await member('/state')).data.connections[0];
@@ -115,7 +120,7 @@ test('only mutual consent exchanges submitted phone and WeChat details', async (
       registration: { phone: '00030030003' } })).status, 200);
     assert.equal((await member('/state')).data.viewer.registration.wechat, memberContact.wechat);
     assert.equal((await captain('/state')).data.connections[0].phone, memberContact.phone);
-    assert.equal((await captain(endpoint, 'POST', {})).status, 409);
+    assert.equal((await captain(endpoint, 'POST', exchange)).status, 409);
     assert.equal((await captain('/requests', 'POST', {
       kind: 'invitation', teamId: team.id, userId: memberState.viewer.id, role: '编程',
     })).status, 200);
@@ -123,6 +128,38 @@ test('only mutual consent exchanges submitted phone and WeChat details', async (
     assert.equal((await member(`/requests/${invitation.id}`, 'POST', { action: 'accept' })).status, 200);
     assert.equal((await member('/state')).data.myTeam.id, team.id);
   }, { adminEmails: 'admin@mcm.example' });
+});
+
+test('phone-only and WeChat-only exchanges hide unselected details', async () => {
+  await withDemo(async ({ login }) => {
+    const captain = await login('captain');
+    const member = await login('member');
+    const first = (await captain('/state')).data.viewer;
+    const second = (await member('/state')).data.viewer;
+    const endpoint = `/people/${second.id}/connect`;
+    const request = (exchangeMode) => captain(endpoint, 'POST', { exchangeMode });
+    assert.match((await request('wechat')).data.error, /微信号/);
+    assert.equal((await captain('/profile', 'PUT', { ...first.profile,
+      registration: { phone: '00070070007', wechat: 'example_captain' } })).status, 200);
+    assert.equal((await request('wechat')).status, 200);
+    let pending = (await member('/state')).data.connections[0];
+    assert.equal(pending.exchangeMode, 'wechat');
+    assert.equal(pending.wechat, null);
+    assert.match((await member(`/connections/${pending.id}`, 'POST', { action: 'accept' })).data.error, /微信号/);
+    assert.equal((await member('/profile', 'PUT', { ...second.profile, visible: true,
+      registration: { phone: '00080080008', wechat: 'example_member' } })).status, 200);
+    assert.equal((await member(`/connections/${pending.id}`, 'POST', { action: 'accept' })).status, 200);
+    let received = (await captain('/state')).data.connections.find(({ id }) => id === pending.id);
+    assert.deepEqual([received.phone, received.wechat, received.email], ['', 'example_member', null]);
+    assert.equal((await request('wechat')).status, 409);
+
+    assert.equal((await request('phone')).status, 200);
+    pending = (await member('/state')).data.connections.find(({ status }) => status === 'pending');
+    assert.equal((await member(`/connections/${pending.id}`, 'POST', { action: 'accept' })).status, 200);
+    received = (await captain('/state')).data.connections.find(({ id }) => id === pending.id);
+    assert.deepEqual([received.phone, received.wechat, received.email], ['00080080008', '', null]);
+    assert.equal((await request('both')).status, 409);
+  });
 });
 
 test('previous email exchanges can request phone sharing with separate consent', async () => {
@@ -142,7 +179,7 @@ test('previous email exchanges can request phone sharing with separate consent',
     assert.equal(oldRecord.wechat, null);
 
     // The former recipient can start a new exchange even after the other user has joined a team.
-    assert.equal((await member(`/people/${first.id}/connect`, 'POST', {})).status, 200);
+    assert.equal((await member(`/people/${first.id}/connect`, 'POST', { exchangeMode: 'phone' })).status, 200);
     const pending = (await captain('/state')).data.connections[0];
     assert.equal(pending.phone, null);
     assert.equal((await captain(`/connections/${pending.id}`, 'POST', { action: 'accept' })).status, 200);
@@ -173,17 +210,23 @@ test('collaboration choices replace old availability without inferring a choice 
   });
 });
 
-test('profiles require grade and major and use the preset school', async () => {
-  await withDemo(async ({ login }) => {
+test('profiles require name, grade, major and phone and use the preset school', async () => {
+  await withDemo(async ({ login, store }) => {
     const member = await login('member');
     const captain = await login('captain');
     const { viewer } = (await member('/state')).data;
-    const profile = { ...viewer.profile, school: '其他学校', grade: ' 大四 ', major: ' 统计学 ', visible: true };
+    const profile = { ...viewer.profile, name: '真实姓名测试', school: '其他学校', grade: ' 大四 ', major: ' 统计学 ', visible: true };
+    store.run('DELETE FROM registrant_details WHERE userId = ?', viewer.id);
+    assert.equal((await member('/profile', 'PUT', { ...profile, name: '' })).status, 400);
     assert.equal((await member('/profile', 'PUT', { ...profile, grade: '' })).status, 400);
     assert.equal((await member('/profile', 'PUT', { ...profile, major: '' })).status, 400);
-    assert.equal((await member('/profile', 'PUT', profile)).status, 200);
+    assert.equal((await member('/profile', 'PUT', profile)).status, 400);
+    assert.equal((await member('/profile', 'PUT', { ...profile, registration: { phone: '' } })).status, 400);
+    assert.equal((await member('/profile', 'PUT', { ...profile, registration: { phone: '00010000001' } })).status, 200);
     const card = (await captain('/state')).data.people.find(({ id }) => id === viewer.id);
     assert.equal(card.school, '深圳北理莫斯科大学');
+    assert.equal(card.name, '真实姓名测试');
+    assert.equal((await member('/state')).data.viewer.registration.name, card.name);
     assert.equal(card.grade, '大四');
     assert.equal(card.major, '统计学');
   });

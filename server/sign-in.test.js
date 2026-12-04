@@ -90,10 +90,10 @@ test('real mode can verify both emails and form a team using local SMTP', async 
     grade: '大二', major: '数学', track: 'C题', goal: '扎实完赛', collaboration: '线上协作', visible: true,
   };
   assert.equal((await captain('/profile', 'PUT', {
-    ...details, name: '演示队长', role: '建模', studentId: '0002026001',
+    ...details, name: '演示队长', role: '建模', studentId: '0002026001', registration: { phone: '00000000001' },
   })).status, 200);
   assert.equal((await member('/profile', 'PUT', {
-    ...details, name: '演示成员', role: '编程', studentId: '0002026002',
+    ...details, name: '演示成员', role: '编程', studentId: '0002026002', registration: { phone: '00000000002' },
   })).status, 200);
   const { status, data: { teamId } } = await captain('/teams', 'POST', {
     ...details, name: '集成测试队', school: '示例大学', role: '建模', description: '本地集成测试',

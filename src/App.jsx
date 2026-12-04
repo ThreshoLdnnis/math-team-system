@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
-import { siteName } from '../shared/options.js';
+import { availableExchangeModes, siteName } from '../shared/options.js';
 import { AdvisorsPage } from './AdvisorsPage.jsx';
 import { api } from './api.js';
 import { Market } from './Market.jsx';
 import { MyTeam } from './MyTeam.jsx';
 import { StudentAdminPage } from './StudentAdminPage.jsx';
 import { TeamAdminPage } from './TeamAdminPage.jsx';
-import { JoinForm, LoginForm, MemberRoleForm, PersonDetail, ProfilePage, RequestForm, TeamDetail, TeamForm } from './Forms.jsx';
-import { Button, Dialog, Empty, Field, Form } from './ui.jsx';
+import { ContactExchangeForm, JoinForm, LoginForm, MemberRoleForm, PersonDetail, ProfilePage, RequestForm, TeamDetail, TeamForm } from './Forms.jsx';
+import { Button, Dialog, Empty, Form } from './ui.jsx';
 
 const pages = [
   ['home', '#/teams'], ['people', '#/people'],
@@ -16,6 +16,7 @@ const pages = [
   ['admin', '#/admin'], ['admin-students', '#/admin/students'],
 ];
 const requiresTeamless = ['create', 'join', 'apply'];
+const requiresPhone = [...requiresTeamless, 'invite', 'connect'];
 const currentPage = () => pages.find(([, hash]) => hash === window.location.hash)?.[0] ?? 'team';
 const sharedCode = () => /^#\/join\/([a-z\d]+)$/i.exec(window.location.hash)?.[1];
 
@@ -106,8 +107,10 @@ export function App() {
       return notify('你已经在一支队伍里。');
     }
     const { profile, hasStudentId, registration } = snapshot.viewer;
-    const missing = !profile ? '组队偏好' : !hasStudentId ? '学号' : null;
-    const missingPhone = intent.kind === 'connect' && !registration?.phone;
+    const requiresCompleteProfile = requiresPhone.includes(intent.kind);
+    const missingProfile = !profile || (requiresCompleteProfile && (!profile.name || !profile.grade || !profile.major));
+    const missing = missingProfile ? '组队偏好' : !hasStudentId ? '学号' : null;
+    const missingPhone = requiresCompleteProfile && !registration?.phone;
     if (missing || missingPhone) {
       setAfterProfile(intent);
       show(null);
@@ -155,13 +158,16 @@ export function App() {
     if (kind === 'team' && team) return [team.name, <TeamDetail {...{ team, viewer, myTeam, requests, show, launch, go }} />];
     if (kind === 'person' && person) return [person.name, <PersonDetail {...{ person, state, launch, show, go }} />];
     if (kind === 'connect') {
-      const contact = person ?? state.connections.find((entry) => entry.status === 'accepted' &&
-        (entry.senderId === id || entry.recipientId === id));
-      if (contact) return [`向 ${contact.name} 申请交换联系方式`,
-        <Form label="发送申请" onSubmit={(body) => finish(`/people/${id}/connect`, 'POST', body, '已发送交换申请。', 'inbox')}>
-          <p className="muted small">对方同意后，你们可以看到彼此的电话号码、登录邮箱和已填写的微信号。</p>
-          <Field label="介绍一下自己和来意（选填）"><textarea name="message" rows={4} maxLength={240} /></Field>
-        </Form>];
+      const exchanges = (state.connections ?? []).filter((entry) => entry.senderId === id || entry.recipientId === id);
+      const contact = person ?? exchanges.find((entry) => entry.status === 'accepted');
+      const modes = availableExchangeModes(exchanges);
+      if (contact && modes.length) return [`向 ${contact.name} 申请交换联系方式`, <ContactExchangeForm
+        viewer={viewer} modes={modes} preferredMode={modal.exchangeMode}
+        onEditProfile={(exchangeMode) => {
+          setAfterProfile({ kind, id, exchangeMode });
+          show(null);
+          go('prefs');
+        }} onSend={(body) => finish(`/people/${id}/connect`, 'POST', body, '已发送交换申请。', 'inbox')} />];
     }
     if (kind === 'create') return ['创建队伍', <TeamForm profile={profile} advisors={advisors} onSave={async (body) => {
       const next = await finish('/teams', 'POST', body, '队伍已创建。', 'team');

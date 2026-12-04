@@ -11,6 +11,18 @@ export const goalLabels = {
 };
 export const goals = Object.keys(goalLabels);
 export const collaborationOptions = ['线上协作', '线下协作'];
+export const exchangeModes = {
+  phone: { label: '手机号', fields: ['phone'] },
+  wechat: { label: '微信号', fields: ['wechat'] },
+  both: { label: '手机号和微信号', fields: ['phone', 'wechat'] },
+};
+
+export function availableExchangeModes(connections) {
+  if (connections.some(({ status }) => status === 'pending')) return [];
+  const shared = new Set(connections.filter(({ status }) => status === 'accepted').flatMap(({ exchangeMode, sharesPhone }) =>
+    exchangeModes[exchangeMode]?.fields ?? (sharesPhone ? ['phone'] : [])));
+  return Object.keys(exchangeModes).filter((mode) => exchangeModes[mode].fields.some((field) => !shared.has(field)));
+}
 const mcmProblems = ['A题', 'B题', 'C题'];
 const icmProblems = ['D题', 'E题', 'F题'];
 const problemLabels = (problems, contest) => Object.fromEntries(

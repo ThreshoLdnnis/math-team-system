@@ -21,7 +21,7 @@ export function StudentAdminPage() {
       <p className="loading" role="status">正在加载学号…</p> : students.length ?
         <div className="tbl top-offset">
           <table aria-label="已填写学号的同学">
-            <thead><tr><th scope="col">昵称</th><th scope="col">学号</th><th scope="col">年级</th><th scope="col">专业</th></tr></thead>
+            <thead><tr><th scope="col">姓名</th><th scope="col">学号</th><th scope="col">年级</th><th scope="col">专业</th></tr></thead>
             <tbody>{students.map((student) => <tr key={student.userId}>
               <td>{student.name}</td><td className="mono">{student.studentId}</td>
               <td>{student.grade}</td><td>{student.major}</td>
