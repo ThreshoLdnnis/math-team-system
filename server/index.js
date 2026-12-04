@@ -8,6 +8,18 @@ import { InputError, openStore } from './store.js';
 import { registrationWorkbook } from './registration-export.js';
 
 const localPath = (path) => fileURLToPath(new URL(path, import.meta.url));
+const pdfHeader = Buffer.from('%PDF-');
+
+function resumeFilename(header = '') {
+  try {
+    const name = decodeURIComponent(header).split(/[\\/]/).at(-1)
+      .replace(/[\u0000-\u001F\u007F]/g, '').trim();
+    if (/\.pdf$/i.test(name) && [...name].length <= 150) return name;
+  } catch {
+    // Use a safe default for a malformed filename header.
+  }
+  return 'resume.pdf';
+}
 
 export function createApp({
   demo = false, database, secureCookies = false, publicOrigin, adminEmails = '', advisorPath,
@@ -86,8 +98,13 @@ export function createApp({
   });
   api.get('/admin/teams/export.xlsx', (req, res) => {
     requireAdmin(req);
-    const { teams } = store.registrationOverview();
-    res.attachment(`${year}美赛参赛报名统计表.xlsx`).send(registrationWorkbook(teams, year));
+    const roster = store.registrationOverview();
+    res.attachment(`${year}美赛参赛报名统计表.xlsx`).send(registrationWorkbook(roster, year));
+  });
+  api.get('/admin/unassigned/export.xlsx', (req, res) => {
+    requireAdmin(req);
+    const { unassigned } = store.registrationOverview();
+    res.attachment(`${year}美赛未入队同学.xlsx`).send(registrationWorkbook({ unassigned }, year));
   });
   api.post('/auth/code', async (req, res) => {
     if (demo) throw new InputError('演示模式请使用演示账号。', 403);
@@ -113,15 +130,42 @@ export function createApp({
     res.json({ ok: true });
   });
 
+  function requireViewer(req) {
+    const viewer = auth.viewer(req);
+    if (!viewer) throw new InputError('请先登录。', 401);
+    return viewer;
+  }
   function signedIn(handler) {
     return (req, res) => {
-      const viewer = auth.viewer(req);
-      if (!viewer) throw new InputError('请先登录。', 401);
+      const viewer = requireViewer(req);
       res.json({ ok: true, ...handler(viewer.id, req) });
     };
   }
 
   api.put('/profile', signedIn((userId, req) => store.saveProfile(userId, body(req))));
+  api.put('/profile/resume', (req, res, next) => {
+    res.locals.resumeOwner = requireViewer(req).id;
+    next();
+  }, express.raw({ type: 'application/pdf', limit: '10mb' }), (req, res) => {
+    const pdf = req.body;
+    if (!Buffer.isBuffer(pdf) || !pdf.subarray(0, pdfHeader.length).equals(pdfHeader) ||
+      !pdf.subarray(-1024).includes('%%EOF')) {
+      throw new InputError('请选择有效的 PDF 文件。');
+    }
+    const filename = resumeFilename(req.get('x-resume-name'));
+    store.saveResume(res.locals.resumeOwner, filename, pdf);
+    res.json({ ok: true, resume: { filename } });
+  });
+  api.delete('/profile/resume', signedIn((userId) => store.removeResume(userId)));
+  api.get('/resumes/:id', (req, res) => {
+    requireViewer(req);
+    const resume = store.getResume(id(req.params.id));
+    if (!resume) throw new InputError('该同学尚未上传简历。', 404);
+    const filename = encodeURIComponent(resume.filename)
+      .replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+    res.type('application/pdf').set('Content-Disposition', `inline; filename="resume.pdf"; filename*=UTF-8''${filename}`)
+      .send(Buffer.from(resume.pdf));
+  });
   api.post('/teams', signedIn((userId, req) => ({ teamId: store.createTeam(userId, body(req)) })));
   api.post('/teams/join', signedIn((userId, req) => store.joinByCode(userId, body(req))));
   api.put('/teams/:id', signedIn((userId, req) => store.editTeam(userId, id(req.params.id), body(req))));

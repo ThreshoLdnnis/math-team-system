@@ -2,6 +2,7 @@ import { ArrowRight, Mail, Pencil, UsersRound } from 'lucide-react';
 import { useState } from 'react';
 import { collaborationOptions, defaultSchool, goalLabels, goals, roles, trackLabels, tracks } from '../shared/options.js';
 import { AdvisorFields } from './AdvisorFields.jsx';
+import { ResumeLink, ResumePanel } from './ResumePanel.jsx';
 import { api } from './api.js';
 import { Button, Choices, Empty, Field, Form, RoleChip, SelectBox, useSubmit } from './ui.jsx';
 
@@ -58,7 +59,7 @@ function PreferenceChips({ label, name, options, value, optionLabels }) {
   </fieldset>;
 }
 
-export function ProfilePage({ viewer, show, onSave }) {
+export function ProfilePage({ viewer, show, onSave, onResumeChange }) {
   const profile = viewer?.profile;
   const registration = viewer?.registration;
   const [studentId, setStudentId] = useState('');
@@ -115,6 +116,7 @@ export function ProfilePage({ viewer, show, onSave }) {
           <span><strong>公开队友名片</strong><small>未入队时，其他登录用户可在「寻找队友」看到你的名片并邀请你。</small></span>
         </label>
       </Form>}
+    {viewer && <ResumePanel viewer={viewer} onChange={onResumeChange} />}
   </section>;
 }
 
@@ -194,6 +196,7 @@ export function MemberSlots({ team, onRemove, onEditRole }) {
         {member && <> <span className="muted small">{member.userId === team.captainId ? '队长' : '队员'}</span></>}
         {email && <a href={`mailto:${email}`} className="member-email"><Mail size={14} />{email}</a>}
       </div><div className="row">
+        {!!member?.hasResume && <ResumeLink userId={member.userId} className="btn sm" />}
         {onEditRole && member ? <button type="button" className="pill member-role-edit"
           aria-label={`调整 ${member.name} 的分工（${role}）`} onClick={() => onEditRole(member.userId)}>
           {role}<Pencil size={12} aria-hidden="true" />
@@ -235,6 +238,7 @@ export function PersonDetail({ person, state, launch, show, go }) {
     <div><RoleChip role={person.role} />{person.skills && <p className="detail-skills">{person.skills}</p>}</div>
     {person.bio && <p className="long-text">{person.bio}</p>}
     <div className="row form-actions">
+      {!!person.hasResume && <ResumeLink userId={person.id} className="btn" />}
       {canInvite && <Button onClick={() => launch({ kind: 'invite', id: person.id })}>邀请入队</Button>}
       {existing ? <Button variant="outline" onClick={() => { show(null); go('inbox'); }}>查看交换记录</Button> :
         <Button variant={canInvite ? 'outline' : 'primary'} onClick={() => launch({ kind: 'connect', id: person.id })}>申请交换联系方式</Button>}

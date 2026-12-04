@@ -18,25 +18,32 @@ function xmlText(value) {
     .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
+function personCells(member) {
+  return member ? [member.name, member.gender, member.major, member.studentId, member.enrollmentYear, member.phone]
+    : personColumns.map(() => '');
+}
+
 function registrationRow(team, contestYear) {
-  const members = roles.flatMap((_, index) => {
-    const member = team.members[index];
-    return member ? [member.name, member.gender, member.major, member.studentId, member.enrollmentYear, member.phone]
-      : ['', '', '', '', '', ''];
-  });
+  const members = roles.flatMap((_, index) => personCells(team.members[index]));
   const advisor = team.advisor;
   const contact = advisor?.contacts?.map(({ value }) => value).join('；') ?? advisor?.contact ?? '';
   return [contestYear, String(team.id).padStart(3, '0'), defaultSchool, team.contestGroup, ...members,
     advisor?.name, contact, team.remarks, team.clubRemarks];
 }
 
-function worksheet(teams, contestYear) {
-  const data = [registrationHeaders, ...teams.map((team) => registrationRow(team, contestYear))];
+function unassignedRow(person, contestYear) {
+  const members = roles.flatMap((_, index) => personCells(index === 0 ? person : undefined));
+  return [contestYear, '', defaultSchool, '', ...members, '', '', '', ''];
+}
+
+function worksheet(entries) {
+  const data = [registrationHeaders, ...entries];
   const rows = data.map((values, index) => {
     const row = index + 1;
     const cells = values.map((value, col) => {
       const address = String.fromCharCode(65 + col) + row;
       const style = row === 1 ? ' s="1"' : '';
+      if (value == null || value === '') return `<c r="${address}"/>`;
       // Inline strings preserve identifiers and prevent spreadsheet formula evaluation.
       return `<c r="${address}" t="inlineStr"${style}><is><t xml:space="preserve">${xmlText(value)}</t></is></c>`;
     }).join('');
@@ -52,24 +59,32 @@ function worksheet(teams, contestYear) {
   </worksheet>`;
 }
 
-export function registrationWorkbook(teams, contestYear) {
+export function registrationWorkbook({ teams, unassigned }, contestYear) {
+  const sheets = [['未入队同学', unassigned.map((person) => unassignedRow(person, contestYear))]];
+  if (teams !== undefined) sheets.unshift(['参赛队导入表', teams.map((team) => registrationRow(team, contestYear))]);
+  const sheetPart = (index) => `worksheets/sheet${index + 1}.xml`;
+  const contentTypes = sheets.map((_, index) =>
+    `<Override PartName="/xl/${sheetPart(index)}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`);
+  const sheetNames = sheets.map(([name], index) => `<sheet name="${name}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`);
+  const relationships = sheets.map((_, index) =>
+    `<Relationship Id="rId${index + 1}" Type="${office}/worksheet" Target="${sheetPart(index)}"/>`);
   const files = {
     '[Content_Types].xml': `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
       <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
       <Default Extension="xml" ContentType="application/xml"/>
       <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-      <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+      ${contentTypes.join('')}
       <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
     </Types>`,
     '_rels/.rels': `<Relationships xmlns="${packageRelationships}">
       <Relationship Id="rId1" Type="${office}/officeDocument" Target="xl/workbook.xml"/>
     </Relationships>`,
     'xl/workbook.xml': `<workbook xmlns="${spreadsheet}" xmlns:r="${office}">
-      <bookViews><workbookView/></bookViews><sheets><sheet name="参赛队导入表" sheetId="1" r:id="rId1"/></sheets>
+      <bookViews><workbookView/></bookViews><sheets>${sheetNames.join('')}</sheets>
     </workbook>`,
     'xl/_rels/workbook.xml.rels': `<Relationships xmlns="${packageRelationships}">
-      <Relationship Id="rId1" Type="${office}/worksheet" Target="worksheets/sheet1.xml"/>
-      <Relationship Id="rId2" Type="${office}/styles" Target="styles.xml"/>
+      ${relationships.join('')}
+      <Relationship Id="rId${sheets.length + 1}" Type="${office}/styles" Target="styles.xml"/>
     </Relationships>`,
     'xl/styles.xml': `<styleSheet xmlns="${spreadsheet}">
       <fonts count="2"><font><sz val="10"/><name val="Microsoft YaHei"/></font>
@@ -82,8 +97,8 @@ export function registrationWorkbook(teams, contestYear) {
         <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>
       <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
     </styleSheet>`,
-    'xl/worksheets/sheet1.xml': worksheet(teams, contestYear),
   };
+  sheets.forEach(([, entries], index) => { files[`xl/${sheetPart(index)}`] = worksheet(entries); });
   return Buffer.from(zipSync(Object.fromEntries(Object.entries(files).map(([name, content]) =>
     [name, strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>${content}`)]))));
 }

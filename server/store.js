@@ -107,6 +107,10 @@ const schema = `
     userId INTEGER PRIMARY KEY REFERENCES profiles(userId) ON DELETE CASCADE,
     name TEXT NOT NULL, gender TEXT NOT NULL, enrollmentYear TEXT NOT NULL, phone TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS resumes (
+    userId INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    filename TEXT NOT NULL, pdf BLOB NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS teams (
     id INTEGER PRIMARY KEY AUTOINCREMENT, captainId INTEGER NOT NULL REFERENCES users(id),
     name TEXT NOT NULL, school TEXT NOT NULL, track TEXT NOT NULL, goal TEXT NOT NULL,
@@ -265,14 +269,16 @@ export function openStore(path, demo = false, advisorPath) {
       id: user.id, email: user.email, profile: savedProfile ? publicPreferences(savedProfile) : null,
       hasStudentId: hasStudentId(user.id),
       registration: savedProfile ? get('SELECT name, gender, enrollmentYear, phone FROM registrant_details WHERE userId = ?', user.id) ?? null : null,
+      resume: get('SELECT filename FROM resumes WHERE userId = ?', user.id) ?? null,
     };
     if (!browse) return { viewer, teams: [], people: [], myTeam: null, requests: [] };
     const own = user ? membership(user.id) : null;
     const involvedTeams = user ? all('SELECT DISTINCT teamId FROM requests WHERE userId = ?', user.id) : [];
     const involvedIds = new Set(involvedTeams.map((row) => row.teamId));
     const members = new Map();
-    for (const { teamId, ...member } of all(`SELECT m.teamId, m.userId, m.role, p.name
-          FROM memberships m JOIN profiles p ON p.userId = m.userId ORDER BY m.userId`)) {
+    for (const { teamId, ...member } of all(`SELECT m.teamId, m.userId, m.role, p.name,
+          (? AND EXISTS (SELECT 1 FROM resumes r WHERE r.userId = m.userId)) AS hasResume
+          FROM memberships m JOIN profiles p ON p.userId = m.userId ORDER BY m.userId`, Number(!!user))) {
       if (!members.has(teamId)) members.set(teamId, []);
       members.get(teamId).push(member);
     }
@@ -290,9 +296,10 @@ export function openStore(path, demo = false, advisorPath) {
       if (involvedIds.has(row.id) && row.id !== own?.teamId) relatedTeams.push(item);
     }
     const people = all(`SELECT p.userId AS id, p.name, p.school, p.grade, p.major, p.role, p.track,
-                          p.goal, p.availability, p.skills, p.bio FROM profiles p
+                          p.goal, p.availability, p.skills, p.bio,
+                          (? AND EXISTS (SELECT 1 FROM resumes r WHERE r.userId = p.userId)) AS hasResume FROM profiles p
                        WHERE p.visible = 1 AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.userId = p.userId)
-                       AND p.userId != ? ORDER BY p.userId DESC`, user?.id ?? 0).map(publicPreferences);
+                       AND p.userId != ? ORDER BY p.userId DESC`, Number(!!user), user?.id ?? 0).map(publicPreferences);
     const requests = user ? all(`SELECT r.*, t.name AS teamName, p.name AS personName,
                       p.school AS personSchool, p.grade AS personGrade, p.major AS personMajor,
                       p.skills AS personSkills, p.bio AS personBio,
@@ -312,6 +319,16 @@ export function openStore(path, demo = false, advisorPath) {
 
   return {
     db, get, all, run, transaction, getState,
+    saveResume(userId, filename, pdf) {
+      run(`INSERT INTO resumes (userId, filename, pdf) VALUES (?, ?, ?)
+        ON CONFLICT(userId) DO UPDATE SET filename = excluded.filename, pdf = excluded.pdf`, userId, filename, pdf);
+    },
+    getResume(userId) {
+      return get('SELECT filename, pdf FROM resumes WHERE userId = ?', userId);
+    },
+    removeResume(userId) {
+      run('DELETE FROM resumes WHERE userId = ?', userId);
+    },
     listStudentIds() {
       return all(`SELECT p.userId, p.name, p.grade, p.major, s.studentId
                   FROM profiles p JOIN student_identifiers s ON s.userId = p.userId

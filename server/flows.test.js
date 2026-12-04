@@ -12,13 +12,13 @@ async function withDemo(run, options = {}) {
   try {
     await once(server, 'listening');
     const url = `http://127.0.0.1:${server.address().port}`;
-    const client = (cookie) => async (path, method = 'GET', body) => {
+    const client = (cookie) => async (path, method = 'GET', body, headers) => {
       const response = await fetch(url + '/api' + path, {
-        method, headers: { ...(cookie && { cookie }), ...(body && { 'Content-Type': 'application/json' }) },
-        body: body && JSON.stringify(body),
+        method, headers: { ...(cookie && { cookie }), ...(body && { 'Content-Type': 'application/json' }), ...headers },
+        body: Buffer.isBuffer(body) ? body : body && JSON.stringify(body),
       });
       const type = response.headers.get('content-type') ?? '';
-      const data = type.includes('spreadsheetml') ? new Uint8Array(await response.arrayBuffer()) : await response.json();
+      const data = /spreadsheetml|application\/pdf/.test(type) ? new Uint8Array(await response.arrayBuffer()) : await response.json();
       return { status: response.status, data, disposition: response.headers.get('content-disposition'),
         cookie: response.headers.get('set-cookie')?.split(';')[0] };
     };
@@ -296,7 +296,7 @@ test('a captain can choose a directory advisor or add a custom advisor for their
   });
 });
 
-test('admin sees all teams and can export the private registration roster in the requested layout', async () => {
+test('admin exports full and partial teams together and people without a team separately', async () => {
   await withDemo(async ({ store, guest, login }) => {
     const captain = await login('captain');
     const member = await login('member');
@@ -319,6 +319,8 @@ test('admin sees all teams and can export the private registration roster in the
     assert.equal((await guest('/admin/teams')).status, 401);
     assert.equal((await member('/admin/teams')).status, 403);
     assert.equal((await captain('/admin/teams/export.xlsx')).status, 403);
+    assert.equal((await guest('/admin/unassigned/export.xlsx')).status, 401);
+    assert.equal((await member('/admin/unassigned/export.xlsx')).status, 403);
     assert.equal((await captain(`/admin/teams/${team.id}/registration`, 'PUT', {})).status, 403);
     const notes = { contestGroup: '本科组', remarks: '=1+1', clubRemarks: '社团已核对' };
     assert.equal((await admin(`/admin/teams/${team.id}/registration`, 'PUT', notes)).status, 200);
@@ -334,7 +336,9 @@ test('admin sees all teams and can export the private registration roster in the
     const downloaded = await admin('/admin/teams/export.xlsx');
     assert.equal(downloaded.status, 200);
     assert.match(downloaded.disposition, /attachment/);
-    const sheet = strFromU8(unzipSync(downloaded.data)['xl/worksheets/sheet1.xml']);
+    const files = unzipSync(downloaded.data);
+    assert.match(strFromU8(files['xl/workbook.xml']), /参赛队导入表.*未入队同学/s);
+    const sheet = strFromU8(files['xl/worksheets/sheet1.xml']);
     const headers = [...sheet.match(/<row r="1"[^>]*>(.*?)<\/row>/s)[1]
       .matchAll(/<t[^>]*>(.*?)<\/t>/gs)].map(([, text]) => text);
     assert.deepEqual(headers, [
@@ -346,5 +350,55 @@ test('admin sees all teams and can export the private registration roster in the
     assert.match(sheet, /<t xml:space="preserve">00123456789<\/t>/);
     assert.match(sheet, /<t xml:space="preserve">=1\+1<\/t>/);
     assert.doesNotMatch(sheet, /<f[\s>]/);
+    const partialTeam = overview.teams.find(({ members }) => members.length === 1);
+    const partialRow = overview.teams.indexOf(partialTeam) + 2;
+    for (const col of ['K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V']) {
+      assert.ok(sheet.includes(`<c r="${col}${partialRow}"/>`));
+    }
+    const unassigned = strFromU8(files['xl/worksheets/sheet2.xml']);
+    assert.equal(unassigned.match(/<row r="1"[^>]*>(.*?)<\/row>/s)[1], sheet.match(/<row r="1"[^>]*>(.*?)<\/row>/s)[1]);
+    assert.equal([...unassigned.matchAll(/<row r=/g)].length, overview.stats.unassigned + 1);
+    assert.match(unassigned, /DEMO-CANDIDATE2/);
+    assert.doesNotMatch(unassigned, /00000123|报名测试成员/);
+    assert.doesNotMatch(sheet, /DEMO-CANDIDATE2/);
+    const solo = await admin('/admin/unassigned/export.xlsx');
+    assert.equal(solo.status, 200);
+    const soloFiles = unzipSync(solo.data);
+    assert.equal(strFromU8(soloFiles['xl/worksheets/sheet1.xml']), unassigned);
+    assert.equal(soloFiles['xl/worksheets/sheet2.xml'], undefined);
   }, { adminEmails: 'admin@mcm.example' });
+});
+
+test('participants can manage their own resume and signed-in peers can view it', async () => {
+  await withDemo(async ({ guest, login }) => {
+    const owner = await login('member');
+    const peer = await login('captain');
+    const { viewer } = (await owner('/state')).data;
+    const pdf = Buffer.from('%PDF-1.7\n% Fixture\n%%EOF\n');
+    const headers = { 'Content-Type': 'application/pdf', 'X-Resume-Name': encodeURIComponent('队友简历.pdf') };
+    const route = `/resumes/${viewer.id}`;
+    assert.equal((await guest('/profile/resume', 'PUT', pdf, headers)).status, 401);
+    assert.equal((await owner('/profile/resume', 'PUT', Buffer.from('invalid'), headers)).status, 400);
+    assert.equal((await peer(route)).status, 404);
+
+    assert.equal((await owner('/profile/resume', 'PUT', pdf, headers)).status, 200);
+    assert.equal((await owner('/state')).data.viewer.resume.filename, '队友简历.pdf');
+    assert.equal((await peer('/state')).data.people.find(({ id }) => id === viewer.id).hasResume, 1);
+    assert.equal((await guest('/state')).data.people.find(({ id }) => id === viewer.id).hasResume, 0);
+    assert.equal((await guest(route)).status, 401);
+    const viewed = await peer(route);
+    assert.equal(viewed.status, 200);
+    assert.match(viewed.disposition, /^inline;.*filename\*=UTF-8''%/);
+    assert.deepEqual(Buffer.from(viewed.data), pdf);
+
+    const replacement = Buffer.from('%PDF-2.0\n% Replacement\n%%EOF\n');
+    assert.equal((await owner('/profile/resume', 'PUT', replacement, headers)).status, 200);
+    assert.equal((await peer('/profile/resume', 'DELETE')).status, 200);
+    assert.deepEqual(Buffer.from((await peer(route)).data), replacement);
+    const { myTeam } = (await peer('/state')).data;
+    assert.equal((await owner('/teams/join', 'POST', { code: myTeam.inviteCode, role: '编程' })).status, 200);
+    assert.equal((await peer('/state')).data.myTeam.members.find(({ userId }) => userId === viewer.id).hasResume, 1);
+    assert.equal((await owner('/profile/resume', 'DELETE')).status, 200);
+    assert.equal((await peer(route)).status, 404);
+  });
 });

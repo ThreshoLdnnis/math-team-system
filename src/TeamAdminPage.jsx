@@ -40,6 +40,7 @@ export function TeamAdminPage() {
       <p className="sub">按已保存个人资料的参赛者统计。三人满员即为已成队。</p>
       <div className="row top-offset">
         <a className="btn pri" href="/api/admin/teams/export.xlsx">导出 Excel</a>
+        <a className="btn" href="/api/admin/unassigned/export.xlsx">仅导出未入队同学</a>
         <a className="btn" href="#/admin/students">学号管理</a>
         <Button variant="outline" onClick={refresh} disabled={loading}>刷新数据</Button>
       </div>

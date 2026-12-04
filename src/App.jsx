@@ -223,7 +223,10 @@ export function App() {
         </section>)}
         {page === 'admin-students' && (state.viewer?.isAdmin ? <StudentAdminPage key={state.viewer.id} />
           : <Empty title="仅管理员可以查看学号" action={<a className="btn pri" href="#/admin">管理员登录</a>} />)}
-        {page === 'prefs' && <ProfilePage key={state.viewer?.id} viewer={state.viewer} show={show} onSave={async (body) => {
+        {page === 'prefs' && <ProfilePage key={state.viewer?.id} viewer={state.viewer} show={show} onResumeChange={async (message) => {
+          await refresh();
+          notify(message);
+        }} onSave={async (body) => {
           const next = await update('/profile', 'PUT', body, '组队偏好已保存。');
           if (afterProfile) {
             setAfterProfile(null);
