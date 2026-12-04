@@ -1,0 +1,350 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import test from 'node:test';
+import { strFromU8, unzipSync } from 'fflate';
+import { createApp } from './index.js';
+import { exampleAdvisorsFile } from './advisors.js';
+import { trackIncludes } from '../shared/options.js';
+
+async function withDemo(run, options = {}) {
+  const { app, store } = createApp({ demo: true, database: ':memory:', advisorPath: exampleAdvisorsFile, ...options });
+  const server = app.listen(0, '127.0.0.1');
+  try {
+    await once(server, 'listening');
+    const url = `http://127.0.0.1:${server.address().port}`;
+    const client = (cookie) => async (path, method = 'GET', body) => {
+      const response = await fetch(url + '/api' + path, {
+        method, headers: { ...(cookie && { cookie }), ...(body && { 'Content-Type': 'application/json' }) },
+        body: body && JSON.stringify(body),
+      });
+      const type = response.headers.get('content-type') ?? '';
+      const data = type.includes('spreadsheetml') ? new Uint8Array(await response.arrayBuffer()) : await response.json();
+      return { status: response.status, data, disposition: response.headers.get('content-disposition'),
+        cookie: response.headers.get('set-cookie')?.split(';')[0] };
+    };
+    const guest = client();
+    const login = async (account) => {
+      const result = await guest('/auth/demo', 'POST', { account });
+      assert.equal(result.status, 200);
+      return client(result.cookie);
+    };
+    await run({ store, guest, login });
+  } finally {
+    await new Promise((done) => server.close(done));
+    store.db.close();
+  }
+}
+
+test('the captain approves an application and conflicting applications close', async () => {
+  await withDemo(async ({ guest, login }) => {
+    const captain = await login('captain');
+    const member = await login('member');
+    const team = (await captain('/state')).data.myTeam;
+    const guestState = (await guest('/state')).data;
+    assert.ok(!JSON.stringify(guestState).includes(team.inviteCode));
+    assert.ok(!JSON.stringify(guestState).includes('@mcm.example'));
+    const request = { kind: 'application', role: '编程', teamId: team.id };
+    const other = guestState.teams.find((entry) => entry.id !== team.id && entry.openings.includes('编程'));
+    assert.equal((await member('/requests', 'POST', request)).status, 200);
+    assert.equal((await member('/requests', 'POST', request)).status, 409);
+    assert.equal((await member('/requests', 'POST', { ...request, teamId: other.id })).status, 200);
+    const entry = (await captain('/state')).data.requests[0];
+    assert.equal((await member(`/requests/${entry.id}`, 'POST', { action: 'accept' })).status, 403);
+    assert.equal((await captain(`/requests/${entry.id}`, 'POST', { action: 'accept' })).status, 200);
+    const state = (await member('/state')).data;
+    assert.equal(state.myTeam.id, team.id);
+    assert.equal(state.myTeam.members.length, 3);
+    assert.equal(state.myTeam.inviteCode, null);
+    assert.deepEqual(state.requests.map(({ status }) => status).sort(), ['accepted', 'closed']);
+    assert.equal(state.teams.find(({ id }) => id === team.id).completed, true);
+  });
+});
+
+test('a rotated code expires and a seat can be occupied only once', async () => {
+  await withDemo(async ({ login }) => {
+    const captain = await login('captain');
+    const member = await login('member');
+    const oldTeam = (await captain('/state')).data.myTeam;
+    assert.equal((await captain(`/teams/${oldTeam.id}/code`, 'POST')).status, 200);
+    assert.equal((await member('/teams/join', 'POST', { code: oldTeam.inviteCode, role: '编程' })).status, 404);
+    const current = (await captain('/state')).data.myTeam;
+    const actual = { code: current.inviteCode, role: '编程' };
+    const results = await Promise.all([member('/teams/join', 'POST', actual), member('/teams/join', 'POST', actual)]);
+    assert.deepEqual(results.map(({ status }) => status).sort(), [200, 409]);
+    assert.equal((await captain('/state')).data.myTeam.members.length, 3);
+    assert.equal((await member(`/teams/${current.id}/leave`, 'POST')).status, 200);
+    assert.deepEqual((await captain('/state')).data.myTeam.openings, ['编程']);
+  });
+});
+
+test('the team invitation and mutual contact exchange have separate consent', async () => {
+  await withDemo(async ({ login }) => {
+    const captain = await login('captain');
+    const member = await login('member');
+    const team = (await captain('/state')).data.myTeam;
+    const memberState = (await member('/state')).data;
+    assert.equal((await captain(`/people/${memberState.viewer.id}/connect`, 'POST', {})).status, 200);
+    const pending = (await member('/state')).data.connections[0];
+    assert.equal(pending.email, null);
+    assert.equal((await member(`/connections/${pending.id}`, 'POST', { action: 'accept' })).status, 200);
+    assert.equal((await captain('/state')).data.connections[0].email, memberState.viewer.email);
+    assert.equal((await captain('/requests', 'POST', {
+      kind: 'invitation', teamId: team.id, userId: memberState.viewer.id, role: '编程',
+    })).status, 200);
+    const invitation = (await member('/state')).data.requests[0];
+    assert.equal((await member(`/requests/${invitation.id}`, 'POST', { action: 'accept' })).status, 200);
+    assert.equal((await member('/state')).data.myTeam.id, team.id);
+  });
+});
+
+test('collaboration choices replace old availability without inferring a choice for existing records', async () => {
+  await withDemo(async ({ store, login }) => {
+    const member = await login('member');
+    const captain = await login('captain');
+    const { viewer } = (await member('/state')).data;
+    const { myTeam } = (await captain('/state')).data;
+    store.run('UPDATE profiles SET availability = ? WHERE userId = ?', '晚间为主', viewer.id);
+    store.run('UPDATE teams SET availability = ? WHERE id = ?', '周末为主', myTeam.id);
+
+    assert.equal((await member('/state')).data.viewer.profile.collaboration, null);
+    assert.equal((await captain('/state')).data.myTeam.collaboration, null);
+    assert.equal((await member('/profile', 'PUT', { ...viewer.profile, collaboration: '晚间为主' })).status, 400);
+    assert.equal((await member('/profile', 'PUT', { ...viewer.profile, collaboration: '线下协作' })).status, 200);
+    assert.equal((await captain(`/teams/${myTeam.id}`, 'PUT', { ...myTeam, collaboration: '线上协作' })).status, 200);
+    const updated = (await member('/state')).data;
+    assert.equal(updated.viewer.profile.collaboration, '线下协作');
+    assert.equal(updated.teams.find(({ id }) => id === myTeam.id).collaboration, '线上协作');
+  });
+});
+
+test('profiles require grade and major and use the preset school', async () => {
+  await withDemo(async ({ login }) => {
+    const member = await login('member');
+    const captain = await login('captain');
+    const { viewer } = (await member('/state')).data;
+    const profile = { ...viewer.profile, school: '其他学校', grade: ' 大四 ', major: ' 统计学 ', visible: true };
+    assert.equal((await member('/profile', 'PUT', { ...profile, grade: '' })).status, 400);
+    assert.equal((await member('/profile', 'PUT', { ...profile, major: '' })).status, 400);
+    assert.equal((await member('/profile', 'PUT', profile)).status, 200);
+    const card = (await captain('/state')).data.people.find(({ id }) => id === viewer.id);
+    assert.equal(card.school, '深圳北理莫斯科大学');
+    assert.equal(card.grade, '大四');
+    assert.equal(card.major, '统计学');
+  });
+});
+
+test('only the captain can remove a teammate and reopen their role', async () => {
+  await withDemo(async ({ guest, login }) => {
+    const captain = await login('captain');
+    const member = await login('member');
+    const { myTeam: team } = (await captain('/state')).data;
+    const { viewer } = (await member('/state')).data;
+    assert.equal((await member('/teams/join', 'POST', { code: team.inviteCode, role: '编程' })).status, 200);
+    const captainPath = `/teams/${team.id}/members/${team.captainId}`;
+    const memberPath = `/teams/${team.id}/members/${viewer.id}`;
+    assert.equal((await guest(memberPath, 'DELETE')).status, 401);
+    assert.equal((await member(captainPath, 'DELETE')).status, 403);
+    assert.equal((await captain(captainPath, 'DELETE')).status, 409);
+    assert.equal((await captain(memberPath, 'DELETE')).status, 200);
+
+    const captainState = (await captain('/state')).data;
+    assert.equal(captainState.myTeam.members.length, 2);
+    assert.deepEqual(captainState.teams.find(({ id }) => id === team.id).openings, ['编程']);
+    assert.equal((await member('/state')).data.myTeam, null);
+    assert.equal((await captain(memberPath, 'DELETE')).status, 404);
+  });
+});
+
+test('specific problem and award targets can be selected for profiles and teams', async () => {
+  await withDemo(async ({ store, login }) => {
+    const member = await login('member');
+    const captain = await login('captain');
+    const { viewer } = (await member('/state')).data;
+    const { myTeam: team } = (await captain('/state')).data;
+    store.run('UPDATE profiles SET goal = ? WHERE userId = ?', '冲刺获奖', viewer.id);
+    store.run('UPDATE teams SET goal = ? WHERE id = ?', '冲刺获奖', team.id);
+    assert.equal((await member('/state')).data.viewer.profile.goal, null);
+    assert.equal((await captain('/state')).data.myTeam.goal, null);
+
+    const profile = { ...viewer.profile, track: 'A题', goal: '冲刺 O 奖', visible: true };
+    assert.equal((await member('/profile', 'PUT', { ...profile, track: 'G题' })).status, 400);
+    assert.equal((await member('/profile', 'PUT', { ...profile, goal: '冲刺获奖' })).status, 400);
+    assert.equal((await member('/profile', 'PUT', profile)).status, 200);
+    assert.equal((await captain(`/teams/${team.id}`, 'PUT',
+      { ...team, track: 'F题', goal: '冲刺 H 奖' })).status, 200);
+
+    const updatedProfile = (await member('/state')).data.viewer.profile;
+    const updatedTeam = (await captain('/state')).data.myTeam;
+    assert.equal(updatedProfile.track, 'A题');
+    assert.equal(updatedProfile.goal, '冲刺 O 奖');
+    assert.equal(updatedTeam.track, 'F题');
+    assert.equal(updatedTeam.goal, '冲刺 H 奖');
+    assert.equal(trackIncludes('MCM', updatedProfile.track), true);
+    assert.equal(trackIncludes('MCM', updatedTeam.track), false);
+    assert.equal(trackIncludes('ICM', updatedTeam.track), true);
+    assert.equal(trackIncludes('D题', updatedTeam.track), false);
+  });
+});
+
+test('student IDs are required for profiles and are readable only by configured administrators', async () => {
+  await withDemo(async ({ store, guest, login }) => {
+    const captain = await login('captain');
+    const admin = await login('member');
+    const { viewer, myTeam } = (await captain('/state')).data;
+    store.run('DELETE FROM student_identifiers WHERE userId = ?', viewer.id);
+    assert.equal((await captain('/state')).data.viewer.hasStudentId, false);
+    assert.equal((await captain('/profile', 'PUT', viewer.profile)).status, 400);
+    const adminId = (await admin('/state')).data.viewer.id;
+    const invitation = await captain('/requests', 'POST', {
+      kind: 'invitation', teamId: myTeam.id, userId: adminId, role: '编程',
+    });
+    assert.equal(invitation.status, 409);
+    assert.match(invitation.data.error, /学号/);
+
+    const studentId = '0099-DEMO-TEST';
+    const saved = await captain('/profile', 'PUT', { ...viewer.profile, studentId, isAdmin: true });
+    assert.equal(saved.status, 200);
+    assert.ok(!JSON.stringify(saved.data).includes(studentId));
+    assert.equal((await captain('/profile', 'PUT', { ...viewer.profile, studentId: '' })).status, 200);
+
+    const captainState = (await captain('/state')).data;
+    assert.equal(captainState.viewer.hasStudentId, true);
+    assert.equal(captainState.viewer.isAdmin, false);
+    assert.equal((await admin('/state')).data.viewer.isAdmin, true);
+    for (const client of [guest, captain, admin]) {
+      const state = (await client('/state')).data;
+      assert.doesNotMatch(JSON.stringify(state), /0099-DEMO-TEST|DEMO-MEMBER/);
+    }
+
+    assert.equal((await guest('/admin/students')).status, 401);
+    assert.equal((await captain('/admin/students')).status, 403);
+    const roster = await admin('/admin/students');
+    assert.equal(roster.status, 200);
+    assert.equal(roster.data.students.find(({ userId }) => userId === viewer.id).studentId, studentId);
+  }, { adminEmails: ' MEMBER@MCM.EXAMPLE ' });
+});
+
+test('a captain can move a teammate to an opening and swap occupied roles atomically', async () => {
+  await withDemo(async ({ guest, login }) => {
+    const captain = await login('captain');
+    const applicant = await login('member');
+    const { myTeam: team } = (await captain('/state')).data;
+    const teammate = team.members.find(({ role }) => role === '论文');
+    const teammatePath = `/teams/${team.id}/members/${teammate.userId}/role`;
+    const captainPath = `/teams/${team.id}/members/${team.captainId}/role`;
+    const move = { role: '编程', previousRole: '论文', expectedOccupantId: null };
+
+    assert.equal((await guest(teammatePath, 'PUT', move)).status, 401);
+    assert.equal((await applicant(teammatePath, 'PUT', move)).status, 403);
+    assert.equal((await applicant('/requests', 'POST', { kind: 'application', teamId: team.id, role: '编程' })).status, 200);
+    assert.equal((await captain(teammatePath, 'PUT', move)).status, 200);
+    const moved = (await captain('/state')).data;
+    assert.deepEqual(moved.myTeam.openings, ['论文']);
+    assert.equal(moved.requests[0].status, 'closed');
+
+    const swap = { role: '编程', previousRole: '建模', expectedOccupantId: teammate.userId };
+    assert.equal((await captain(captainPath, 'PUT', { ...swap, expectedOccupantId: null })).status, 409);
+    assert.equal((await captain(captainPath, 'PUT', swap)).status, 200);
+    assert.equal((await captain(captainPath, 'PUT', swap)).status, 200);
+    const swapped = (await captain('/state')).data.myTeam;
+    assert.equal(swapped.captainId, team.captainId);
+    assert.equal(swapped.members.find(({ userId }) => userId === team.captainId).role, '编程');
+    assert.equal(swapped.members.find(({ userId }) => userId === teammate.userId).role, '建模');
+    assert.deepEqual(swapped.openings, ['论文']);
+  });
+});
+
+test('a captain can choose a directory advisor or add a custom advisor for their team', async () => {
+  await withDemo(async ({ guest, login }) => {
+    const owner = await login('member');
+    const teammate = await login('captain');
+    const available = (await owner('/state')).data.advisors;
+    assert.ok(available.length >= 2);
+    assert.ok(available.every((advisor) => !Object.hasOwn(advisor, 'contacts')));
+    assert.deepEqual((await guest('/state')).data.advisors, []);
+
+    const draft = { name: '导师功能测试队', school: '测试学校', role: '编程', track: 'C题',
+      goal: '扎实完赛', collaboration: '线上协作', description: '测试队伍', recruiting: true };
+    const unknown = await owner('/teams', 'POST', { ...draft, advisor: { kind: 'directory', id: 'unknown' } });
+    assert.equal(unknown.status, 400);
+    assert.equal((await owner('/state')).data.myTeam, null);
+    const created = await owner('/teams', 'POST', { ...draft, advisor: { kind: 'directory', id: 'demo-advisor-modeling' } });
+    assert.equal(created.status, 200);
+    const teamId = created.data.teamId;
+    const selected = (await owner('/state')).data.myTeam;
+    assert.equal(selected.advisor.name, '张示例老师');
+    assert.ok(selected.advisor.contacts.length > 0);
+    assert.equal((await guest('/state')).data.teams.find(({ id }) => id === teamId).advisor, undefined);
+
+    const custom = { kind: 'custom', name: ' 王老师 ', department: '测试研究院',
+      title: '讲师', focus: '调研与建模', contact: 'faculty@example.test' };
+    assert.equal((await teammate(`/teams/${teamId}`, 'PUT', { ...draft, advisor: custom })).status, 403);
+    assert.equal((await owner(`/teams/${teamId}`, 'PUT', { ...draft, advisor: { kind: 'custom', name: '  ' } })).status, 400);
+    assert.equal((await owner(`/teams/${teamId}`, 'PUT', { ...draft, advisor: custom })).status, 200);
+    assert.equal((await owner(`/teams/${teamId}`, 'PUT', draft)).status, 200);
+    assert.equal((await owner('/state')).data.myTeam.advisor.name, '王老师');
+
+    const formerTeamId = (await teammate('/state')).data.myTeam.id;
+    assert.equal((await teammate(`/teams/${formerTeamId}/disband`, 'POST')).status, 200);
+    assert.equal((await teammate('/teams/join', 'POST', { code: selected.inviteCode, role: '论文' })).status, 200);
+    const assigned = (await teammate('/state')).data.myTeam.advisor;
+    assert.equal(assigned.contact, custom.contact);
+    assert.equal(assigned.focus, custom.focus);
+
+    assert.equal((await owner(`/teams/${teamId}`, 'PUT', { ...draft, advisor: null })).status, 200);
+    assert.equal((await owner('/state')).data.myTeam.advisor, null);
+  });
+});
+
+test('admin sees all teams and can export the private registration roster in the requested layout', async () => {
+  await withDemo(async ({ store, guest, login }) => {
+    const captain = await login('captain');
+    const member = await login('member');
+    const admin = await login('admin');
+    const { myTeam: team } = (await captain('/state')).data;
+    const { viewer } = (await member('/state')).data;
+    const registration = { name: '报名测试成员', gender: '女', enrollmentYear: '2026', phone: '00123456789' };
+    assert.equal((await member('/profile', 'PUT', {
+      ...viewer.profile, studentId: '00000123', visible: true, registration,
+    })).status, 200);
+    assert.equal((await member('/state')).data.viewer.registration.name, registration.name);
+    assert.doesNotMatch(JSON.stringify((await captain('/state')).data), /报名测试成员|00123456789|00000123/);
+    assert.equal((await member('/teams/join', 'POST', { code: team.inviteCode, role: '编程' })).status, 200);
+    assert.equal((await captain(`/teams/${team.id}`, 'PUT', { ...team, recruiting: false })).status, 200);
+    const listing = (await guest('/state')).data.teams.find(({ id }) => id === team.id);
+    assert.equal(listing.completed, true);
+    assert.equal(listing.recruiting, false);
+    assert.doesNotMatch(JSON.stringify(listing), /报名测试成员|00123456789|00000123/);
+
+    assert.equal((await guest('/admin/teams')).status, 401);
+    assert.equal((await member('/admin/teams')).status, 403);
+    assert.equal((await captain('/admin/teams/export.xlsx')).status, 403);
+    assert.equal((await captain(`/admin/teams/${team.id}/registration`, 'PUT', {})).status, 403);
+    const notes = { contestGroup: '本科组', remarks: '=1+1', clubRemarks: '社团已核对' };
+    assert.equal((await admin(`/admin/teams/${team.id}/registration`, 'PUT', notes)).status, 200);
+    const overview = (await admin('/admin/teams')).data;
+    assert.equal(overview.stats.completedTeams, 1);
+    assert.equal(overview.stats.notFormed, overview.stats.unassigned + overview.stats.inIncompleteTeams);
+    const row = overview.teams.find(({ id }) => id === team.id);
+    assert.equal(row.members.length, 3);
+    assert.equal(row.members[0].userId, team.captainId);
+    assert.equal(row.clubRemarks, notes.clubRemarks);
+    assert.equal(overview.stats.participants, store.get('SELECT COUNT(*) AS count FROM profiles').count);
+
+    const downloaded = await admin('/admin/teams/export.xlsx');
+    assert.equal(downloaded.status, 200);
+    assert.match(downloaded.disposition, /attachment/);
+    const sheet = strFromU8(unzipSync(downloaded.data)['xl/worksheets/sheet1.xml']);
+    const headers = [...sheet.match(/<row r="1"[^>]*>(.*?)<\/row>/s)[1]
+      .matchAll(/<t[^>]*>(.*?)<\/t>/gs)].map(([, text]) => text);
+    assert.deepEqual(headers, [
+      '参赛年份', '校内编号', '学校名称', '参赛组别', '姓名1', '性别1', '专业1', '学号1', '入学年份1', '电话1',
+      '姓名2', '性别2', '专业2', '学号2', '入学年份2', '电话2', '姓名3', '性别3', '专业3', '学号3', '入学年份3', '电话3',
+      '导师姓名', '导师联系方式', '备注', '数模社团成员备注',
+    ]);
+    assert.match(sheet, /<t xml:space="preserve">00000123<\/t>/);
+    assert.match(sheet, /<t xml:space="preserve">00123456789<\/t>/);
+    assert.match(sheet, /<t xml:space="preserve">=1\+1<\/t>/);
+    assert.doesNotMatch(sheet, /<f[\s>]/);
+  }, { adminEmails: 'admin@mcm.example' });
+});
