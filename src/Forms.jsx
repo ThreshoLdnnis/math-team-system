@@ -218,6 +218,7 @@ export function TeamDetail({ team, viewer, myTeam, requests, show, launch, go })
   return <div className="detail">
     <p className="detail-meta">{[team.school, team.track, team.goal, team.collaboration].filter(Boolean).join(' · ')}</p>
     <p className="long-text">{team.description}</p>
+    {team.recruiting && team.openings.length > 0 && <p><strong>队友需求</strong> · {team.openings.join('、')}，共 {team.openings.length} 个空位</p>}
     <h3>队内分工</h3>
     <MemberSlots team={team} />
     <div className="form-actions">

@@ -170,6 +170,7 @@ export function createApp({
   api.post('/teams', signedIn((userId, req) => ({ teamId: store.createTeam(userId, body(req)) })));
   api.post('/teams/join', signedIn((userId, req) => store.joinByCode(userId, body(req))));
   api.put('/teams/:id', signedIn((userId, req) => store.editTeam(userId, id(req.params.id), body(req))));
+  api.put('/teams/:id/advisor', signedIn((userId, req) => store.selectAdvisor(userId, id(req.params.id), body(req).id)));
   api.post('/teams/:id/code', signedIn((userId, req) => store.regenerateCode(userId, id(req.params.id))));
   api.post('/teams/:id/leave', signedIn((userId, req) => store.leaveTeam(userId, id(req.params.id))));
   api.delete('/teams/:id/members/:memberId', signedIn((userId, req) =>

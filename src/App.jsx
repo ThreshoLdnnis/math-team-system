@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ArrowUpRight } from 'lucide-react';
+import { Check, ArrowUpRight, Megaphone } from 'lucide-react';
 import { PackPage } from './pack/PackPage.jsx';
 import { availableExchangeModes, missingRegistrationField, siteName } from '../shared/options.js';
-import { AdvisorsPage } from './AdvisorsPage.jsx';
 import { api } from './api.js';
 import { Market } from './Market.jsx';
 import { AccountPage, PersonalPage } from './MemberPages.jsx';
@@ -11,11 +10,12 @@ import { Button, Dialog, Empty, Form } from './ui.jsx';
 
 const routes = {
   pack: '#/', directory: '#/lobby', profile: '#/profile', prefs: '#/profile/edit',
-  advisors: '#/profile/advisors', team: '#/profile/team', inbox: '#/profile/inbox', account: '#/account',
+  recruiting: '#/lobby/teams', advisors: '#/lobby/advisors',
+  team: '#/profile/team', inbox: '#/profile/inbox', account: '#/account',
   admin: '#/account/admin', 'admin-students': '#/account/students',
 };
 const oldRoutes = {
-  '#/teams': 'directory', '#/team': 'directory', '#/directory': 'directory',
+  '#/teams': 'recruiting', '#/team': 'directory', '#/directory': 'directory', '#/profile/advisors': 'advisors',
   '#/prefs': 'profile', '#/people': 'pack', '#/advisors': 'advisors', '#/inbox': 'inbox',
   '#/admin': 'admin', '#/admin/students': 'admin-students',
 };
@@ -25,15 +25,20 @@ const sharedCode = () => /^#\/join\/([a-z\d]+)$/i.exec(window.location.hash)?.[1
 const currentPage = () => Object.keys(routes).find(key => routes[key] === window.location.hash)
   ?? oldRoutes[window.location.hash] ?? (sharedCode() ? 'team' : 'pack');
 
-function Header({ page }) {
-  const section = ['prefs','team','inbox','advisors'].includes(page) ? 'profile' :
-    ['admin','admin-students'].includes(page) ? 'account' : page;
-  const items = [['pack','抽卡找队友'],['directory','组队大厅'],['profile','个人主页'],['account','账号管理']];
+function Header({ page, state }) {
+  const section = ['prefs','team'].includes(page) ? 'profile' :
+    ['advisors','recruiting'].includes(page) ? 'directory' : ['admin','admin-students'].includes(page) ? 'account' : page;
+  const items = [['pack','抽卡找队友'],['directory','组队大厅'],['profile','个人主页'],['inbox','申请与通知'],['account','账号管理']];
+  const pending = (state?.requests ?? []).filter(r => r.status === 'pending' && (r.kind === 'application') === !!r.asCaptain).length
+    + (state?.connections ?? []).filter(r => r.status === 'pending' && r.recipientId === state.viewer?.id).length;
   return <header className="top">
     <a href="#/" className="brand"><img src="/brand/mathsoul.png" width="44" height="44" alt=""/>{siteName}</a>
     <nav id="nav" aria-label="主导航">
       {items.map(([key,label]) => <a key={key} href={routes[key]} aria-current={section === key ? 'page' : undefined}
-        className={section === key ? 'on' : undefined}>{label}{key === 'account' && <ArrowUpRight size={15}/>}</a>)}
+        className={section === key ? 'on' : undefined} data-nav={key}
+        aria-label={key === 'inbox' ? label : undefined} title={key === 'inbox' ? (pending ? `申请与通知 · ${pending} 项待处理` : label) : undefined}>
+        {key === 'inbox' ? <><Megaphone size={20} aria-hidden="true"/>{pending > 0 && <span className="notification-count">{pending}</span>}</> : label}
+        {key === 'account' && <ArrowUpRight size={15}/>}</a>)}
     </nav>
   </header>;
 }
@@ -222,15 +227,15 @@ export function App() {
       event.preventDefault();
       document.getElementById('main-content')?.focus();
     }}>跳转到正文</a>
-    <Header page={page} />
+    <Header page={page} state={state} />
     <main id="main-content" tabIndex={-1} className={isPackPage ? 'studio-main' : undefined}>
       {state ? <>
         {isPackPage && <PackPage key={`${state.demo}:${state.viewer?.id ?? 'guest'}`} {...{state, refresh, show, go}} />}
-        {page === 'directory' && <Market {...{ state, launch, show, go }} />}
+        {['directory','recruiting','advisors'].includes(page) && <Market key={page + (state.viewer?.id ?? 'guest')} {...{ page, state, launch, show, go }}
+          onSelectAdvisor={(id) => update(`/teams/${state.myTeam.id}/advisor`, 'PUT', { id }, '已更新队伍的指导老师。')} />}
         {['profile','team','inbox'].includes(page) && <PersonalPage key={state.viewer?.id ?? 'guest'} {...{page, state, show, launch, go, notify}}
           onResolve={(id, action, connection) => update(`/${connection ? 'connections' : 'requests'}/${id}`, 'POST', { action }, '已处理。')} />}
         {['account','admin','admin-students'].includes(page) && <AccountPage key={state.viewer?.id ?? 'guest'} {...{page, state, refresh, logout}} />}
-        {page === 'advisors' && <AdvisorsPage key={state.viewer?.id} viewer={state.viewer} onLogin={() => show({ kind: 'login' })} />}
         {page === 'prefs' && <ProfilePage key={state.viewer?.id} viewer={state.viewer} show={show} onResumeChange={async (message) => {
           await refresh();
           notify(message);

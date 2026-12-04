@@ -8,7 +8,9 @@ h1,h2,h3,.brand { font-family:var(--head-font); color:var(--ink);font-weight:800
 #nav { display:flex;align-items:stretch;justify-content:center;flex:1;max-width:none;overflow:visible;margin:0;gap:0; }
 #nav a,#nav:not(.authed) a { display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:0 clamp(9px,1.8vw,28px);font:700 14px/1.2 var(--type-font);color:var(--ink);border-radius:0; }
 #nav a:first-child { margin-left:auto; }
-#nav a:last-child { margin-left:auto;background:var(--violet);color:white;border-left:var(--line-ink); }
+#nav a[data-nav="inbox"] { margin-left:auto;position:relative;padding-inline:15px; }
+#nav a:last-child { background:var(--violet);color:white;border-left:var(--line-ink); }
+.notification-count {font:700 10px/17px var(--type-font);position:absolute;right:2px;top:5px;min-width:17px;text-align:center;border-radius:50%;color:var(--ink);background:var(--pink);border:1px solid var(--ink);}
 #nav a.on,#nav a:not(:last-child):hover,#root:has(.team-stage[data-light="dark"]) #nav a.on { color:var(--ink);background:var(--lime);box-shadow:inset 0 -4px var(--ink); }
 #nav a:last-child.on,#nav a:last-child:hover { background:#5833b7;color:white; }
 #root:has(.team-stage[data-light="dark"]) > .top { background:var(--chalk);border-color:var(--ink); }
@@ -86,8 +88,20 @@ input:focus,textarea:focus,select:focus {outline-color:var(--violet);border-colo
 .admin-access summary svg {vertical-align:middle;margin-right:8px;}
 .admin-access[open] summary {margin-bottom:14px;}
 .admin-work {margin-top:28px;}
-.directory-tools {border:var(--line-ink);border-top:0;padding:12px 18px 15px;background:var(--chalk);}
-.directory-tools .segtabs {border:0;margin:0;}
+.lobby-tabs {display:flex;align-items:stretch;background:var(--chalk);border:var(--line-ink);border-top:0;}
+.lobby-tabs a {display:inline-flex;align-items:center;justify-content:center;gap:8px;color:var(--ink);padding:12px 20px;text-decoration:none;font-weight:750;border-right:var(--line-ink);}
+.lobby-tabs a[aria-current="page"] {background:var(--pink);box-shadow:inset 0 -3px var(--ink);}
+.lobby-tabs a:hover,.lobby-tabs a:focus-visible {background:var(--lime);}
+.lobby-page .lobby-filters {padding:14px;background:var(--chalk);border:var(--line-ink);border-top:0;margin:0;}
+.lobby-page .solo-card {padding:0;display:grid;grid-template-columns:minmax(170px,29%) minmax(0,1fr);gap:0;margin:20px 0;}
+.solo-portrait {position:relative;overflow:hidden;border-right:var(--line-ink);min-height:210px;}
+.solo-portrait .mate-sprite {display:block;width:min(88%,190px);height:auto;aspect-ratio:1;inset:50% auto auto 50%;transform:translate(-50%,-50%);}
+.solo-info {padding:20px;display:grid;justify-items:start;align-content:center;gap:7px;}
+.solo-info h2,.recruiting-card h2 {margin:0;font-size:clamp(21px,2.4vw,32px);}
+.team-card-top {display:flex;justify-content:space-between;align-items:center;}
+.advisor-selection {padding:12px 15px;background:var(--chalk);border-left:4px solid var(--violet);margin:14px 0;}
+.advisor-card {display:flex;flex-direction:column;align-items:start;gap:15px;}
+.advisor-card > button {margin-top:auto;}
 .segtabs button {border-radius:0;padding:6px 12px;border:1px solid transparent;margin:0;}
 .segtabs button.on {color:var(--ink);background:var(--pink);border:1px solid var(--ink);}
 .match-toolbar {margin:10px 0 0;gap:8px;}
@@ -119,7 +133,14 @@ input:focus,textarea:focus,select:focus {outline-color:var(--violet);border-colo
 @media(max-width:580px) {
   .top,#root:has(> .studio-main) > .top {height:auto;display:grid;grid-template-columns:1fr;}
   .brand {width:100%;padding:4px 12px;height:36px;border-right:0;border-bottom:var(--line-ink);}
-  #nav,#nav:not(.authed) {width:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0;gap:0;}
+  #nav,#nav:not(.authed) {width:100%;display:grid;grid-template-columns:minmax(0,1.2fr) repeat(2,minmax(0,1fr)) 36px minmax(0,1.1fr);margin:0;gap:0;}
+  #nav a[data-nav="inbox"] {margin-left:0;padding-inline:0;}
+  .lobby-tabs a {flex:1;padding:10px 4px;gap:4px;}
+  .lobby-tabs a:last-child {border-right:0;}
+  .lobby-page .solo-card {grid-template-columns:1fr;}
+  .solo-portrait {min-height:130px;border-right:0;border-bottom:var(--line-ink);}
+  .solo-portrait .mate-sprite {width:125px;}
+  .solo-info {padding:14px;}
   #nav a,#nav:not(.authed) a {margin:0;padding:0 2px;min-height:36px;gap:2px;font-size:12px;}
   main:not(.studio-main) {padding:17px 12px 35px;}
   .profile-hero {grid-template-columns:1fr;min-height:0;}
@@ -133,5 +154,4 @@ input:focus,textarea:focus,select:focus {outline-color:var(--violet);border-colo
   .page-mast {min-height:112px;} .page-mast p{font-size:12px;}
   .roster-count {width:78px;} .roster-count strong {font-size:27px;}
   .roster-list {grid-template-columns:1fr;}
-  .directory-tools {padding-inline:11px;}
 }

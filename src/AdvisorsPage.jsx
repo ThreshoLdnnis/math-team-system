@@ -1,24 +1,19 @@
 import { useEffect, useState } from 'react';
 import { AdvisorInfo } from './AdvisorFields.jsx';
 import { api } from './api.js';
-import { Button, Empty, Field } from './ui.jsx';
+import { Button, Empty, Field, useSubmit } from './ui.jsx';
 
-export function AdvisorsPage({ viewer, onLogin }) {
-  return <section aria-labelledby="advisors-heading">
-    <header className="ph">
-      <a className="back-profile" href="#/profile">← 个人主页</a>
-      <h1 id="advisors-heading">导师介绍</h1>
-      <p className="sub">查阅指导老师的研究方向、数模指导方向和联系方式。</p>
-    </header>
-    {viewer ? <AdvisorDirectory /> : <Empty title="登录后查看导师资料" action={<Button onClick={onLogin}>登录</Button>} />}
-  </section>;
+export function AdvisorsPage({ viewer, team, onLogin, onSelect }) {
+  if (!viewer) return <Empty title="登录后查看导师资料" action={<Button onClick={onLogin}>登录</Button>}/>;
+  return <AdvisorDirectory team={team} captain={team?.captainId === viewer.id} onSelect={onSelect}/>;
 }
 
-function AdvisorDirectory() {
+function AdvisorDirectory({ team, captain, onSelect }) {
   const [directory, setDirectory] = useState(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [search, setSearch] = useState('');
+  const selection = useSubmit(onSelect);
 
   useEffect(() => {
     let active = true;
@@ -46,9 +41,16 @@ function AdvisorDirectory() {
       <Field label="搜索导师"><input type="search" value={search} placeholder="姓名、院系或研究方向"
         onChange={(event) => setSearch(event.target.value)} /></Field>
     </div>
+    <p className="advisor-selection" aria-live="polite">{team ?
+      <>本队导师 · <strong>{team.advisor?.name ?? '待选择'}</strong>　{captain ?
+        (team.advisor ? '选择其他老师即可更换。' : '请选择一位指导老师。') : '由队长选择或更换。'}</> :
+      <>加入或创建队伍后，由队长选择导师。 <a href="#/profile/team">我的队伍 ↗</a></>}</p>
+    {selection.error && <p className="form-error" role="alert">{selection.error}</p>}
     {matching.length > 0 ? <div className="grid2 advisor-directory">
-      {matching.map((advisor) => <article className="card" key={advisor.id}>
+      {matching.map((advisor) => <article className="card advisor-card" key={advisor.id}>
         <AdvisorInfo advisor={advisor} pageCard />
+        <Button className="sm" disabled={!captain || selection.pending || team?.advisor?.id === advisor.id}
+          onClick={() => selection.submit(advisor.id)}>{team?.advisor?.id === advisor.id ? '本队已选' : '就您啦！'}</Button>
       </article>)}
     </div> : <Empty title="没有符合条件的导师" />}
   </>;

@@ -48,7 +48,6 @@ export function PersonalPage({ page, state, ...actions }) {
       <nav className="profile-tabs" aria-label="个人组队事务">
         <a href="#/profile/team" aria-current={!inbox ? 'page' : undefined}><UsersRound size={17}/>我的队伍</a>
         <a href="#/profile/inbox" aria-current={inbox ? 'page' : undefined}>申请与通知<ArrowUpRight size={15}/></a>
-        <a href="#/profile/advisors">导师介绍<ArrowUpRight size={15}/></a>
       </nav>
       <MyTeam inboxOnly={inbox} {...{state,...actions}}/>
     </div>

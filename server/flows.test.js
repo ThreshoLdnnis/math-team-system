@@ -428,6 +428,17 @@ test('a captain can choose a directory advisor or add a custom advisor for their
     assert.equal(assigned.contact, custom.contact);
     assert.equal(assigned.focus, custom.focus);
 
+    const choose = (client, id) => client(`/teams/${teamId}/advisor`, 'PUT', { id });
+    assert.equal((await choose(guest, available[0].id)).status, 401);
+    assert.equal((await choose(teammate, available[0].id)).status, 403);
+    assert.equal((await choose(owner, available[0].id)).status, 200);
+    assert.equal((await choose(owner, available[1].id)).status, 200);
+    assert.equal((await choose(owner, 'missing')).status, 400);
+    const afterSwitch = (await teammate('/state')).data.myTeam;
+    assert.equal(afterSwitch.advisor.id, available[1].id);
+    assert.equal(afterSwitch.description, draft.description);
+    assert.equal(afterSwitch.recruiting, true);
+
     assert.equal((await owner(`/teams/${teamId}`, 'PUT', { ...draft, advisor: null })).status, 200);
     assert.equal((await owner('/state')).data.myTeam.advisor, null);
   });

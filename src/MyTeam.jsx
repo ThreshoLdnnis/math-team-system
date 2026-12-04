@@ -78,7 +78,7 @@ export function MyTeam({ state, inboxOnly, show, launch, go, onResolve, notify }
     <header className="team-heading"><h2>{inboxOnly ? '申请与通知' : myTeam?.name ?? '我的队伍'}</h2>
       {!inboxOnly && viewer && !myTeam && <p className="sub">你还没有加入队伍。可以建队，或用邀请码加入。</p>}
     </header>
-    {!viewer ? <Empty title="登录后查看组队信息" action={<Button onClick={() => show({ kind: 'login' })}>登录</Button>} /> :
+    {!viewer ? <Empty title={inboxOnly ? '登录后查看申请与通知' : '登录后查看组队信息'} action={<Button onClick={() => show({ kind: 'login' })}>登录</Button>} /> :
       <>
         {!inboxOnly && (myTeam ? <>
           <div className="row team-summary">
@@ -121,9 +121,9 @@ export function MyTeam({ state, inboxOnly, show, launch, go, onResolve, notify }
             <p className="muted small">已经有想法，或者已经有想一起参赛的人。建好队伍后，可以分享邀请链接或摇队友。</p>
             <div className="row match-actions"><Button className="sm" onClick={() => launch({ kind: 'create' })}>建一支队伍 →</Button></div></div>
           <div className="card choice"><h2>我想加入一支队伍</h2>
-            <p className="muted small">有邀请码就直接加入。还没找到伙伴时，可以先到名册认识同学。</p>
+            <p className="muted small">有邀请码可以直接加入，也可以在大厅找一支正在招募第三人的队伍。</p>
             <div className="row match-actions"><Button variant="outline" className="sm" onClick={() => launch({ kind: 'join' })}>输入邀请码</Button>
-              <Button variant="plain" className="sm" onClick={() => go('directory')}>浏览队友名册 →</Button></div></div>
+              <Button variant="plain" className="sm" onClick={() => go('recruiting')}>找队伍 →</Button></div></div>
         </div>)}
         <section className="team-requests" aria-labelledby="request-heading">
           <h2 id="request-heading">申请与邀请</h2>

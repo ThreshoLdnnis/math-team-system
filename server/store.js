@@ -473,6 +473,12 @@ export function openStore(path, demo = false, advisorPath) {
         }
       });
     },
+    selectAdvisor(userId, teamId, advisorId) {
+      transaction(() => {
+        requireCaptain(userId, teamId);
+        saveAdvisor(teamId, advisorSelection({ kind: 'directory', id: advisorId }, advisorsById));
+      });
+    },
     regenerateCode(userId, teamId) {
       transaction(() => {
         requireCaptain(userId, teamId);
