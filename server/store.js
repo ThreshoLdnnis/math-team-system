@@ -1,11 +1,13 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { availableExchangeModes, collaborationOptions, defaultSchool, exchangeModes, goals, missingRegistrationField,
   registrationGenders, roles, tracks } from '../shared/options.js';
 import { loadAdvisors } from './advisors.js';
-import { seedDemo } from './demo.js';
+
+export const internalEmailSuffix = '@mathsoul.invalid';
+const studentNameSQL = "COALESCE(u.studentName, NULLIF(d.name, ''), p.name)";
 
 export class InputError extends Error {
   constructor(message, status = 400) {
@@ -24,6 +26,10 @@ function field(value, name, max, required = true) {
 function option(value, values, name) {
   if (!values.includes(value)) throw new InputError(`请选择有效的${name}。`);
   return value;
+}
+
+function studentCredentials({ name, studentId }) {
+  return { name: field(name, '姓名', 64).normalize('NFC'), studentId: field(studentId, '学号', 32) };
 }
 
 // Leave legacy preferences open for the user to choose a collaboration mode or award target.
@@ -90,7 +96,7 @@ const schema = `
   PRAGMA busy_timeout = 5000;
   PRAGMA journal_mode = WAL;
   CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE
+    id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, studentName TEXT
   );
   CREATE TABLE IF NOT EXISTS profiles (
     userId INTEGER PRIMARY KEY REFERENCES users(id),
@@ -100,7 +106,7 @@ const schema = `
     grade TEXT NOT NULL DEFAULT '', major TEXT NOT NULL DEFAULT ''
   );
   CREATE TABLE IF NOT EXISTS student_identifiers (
-    userId INTEGER PRIMARY KEY REFERENCES profiles(userId) ON DELETE CASCADE,
+    userId INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     studentId TEXT NOT NULL CHECK(length(trim(studentId)) BETWEEN 1 AND 32)
   );
   CREATE TABLE IF NOT EXISTS registrant_details (
@@ -159,16 +165,13 @@ const schema = `
     ON connections(min(senderId, recipientId), max(senderId, recipientId))
     WHERE status = 'pending';
   CREATE TABLE IF NOT EXISTS sessions (
-    tokenHash TEXT PRIMARY KEY, userId INTEGER NOT NULL REFERENCES users(id), expires INTEGER NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS auth_codes (
-    email TEXT PRIMARY KEY, digest TEXT NOT NULL, expires INTEGER NOT NULL,
-    attempts INTEGER NOT NULL, issued INTEGER NOT NULL
+    tokenHash TEXT PRIMARY KEY, userId INTEGER NOT NULL REFERENCES users(id), expires INTEGER NOT NULL,
+    adminKey TEXT
   );
 `;
 
-export function openStore(path, demo = false, advisorPath) {
-  const { byId: advisorsById, choices: advisorChoices } = loadAdvisors({ path: advisorPath, demo });
+export function openStore(path, advisorPath) {
+  const { byId: advisorsById, choices: advisorChoices } = loadAdvisors({ path: advisorPath });
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   db.exec(schema);
@@ -189,6 +192,19 @@ export function openStore(path, demo = false, advisorPath) {
   }
 
   transaction(() => {
+    if (!all('PRAGMA table_info(users)').some(({ name }) => name === 'studentName')) {
+      db.exec('ALTER TABLE users ADD COLUMN studentName TEXT');
+    }
+    if (get('PRAGMA foreign_key_list(student_identifiers)')?.table === 'profiles') {
+      db.exec(`CREATE TABLE student_identifiers_next (
+        userId INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        studentId TEXT NOT NULL CHECK(length(trim(studentId)) BETWEEN 1 AND 32)
+      );
+      INSERT INTO student_identifiers_next SELECT userId, studentId FROM student_identifiers;
+      DROP TABLE student_identifiers;
+      ALTER TABLE student_identifiers_next RENAME TO student_identifiers;`);
+    }
+    db.exec('CREATE INDEX IF NOT EXISTS student_identifiers_by_value ON student_identifiers(studentId)');
     const profileColumns = new Set(all('PRAGMA table_info(profiles)').map(({ name }) => name));
     if (!profileColumns.has('grade')) db.exec("ALTER TABLE profiles ADD COLUMN grade TEXT NOT NULL DEFAULT ''");
     if (!profileColumns.has('major')) db.exec("ALTER TABLE profiles ADD COLUMN major TEXT NOT NULL DEFAULT ''");
@@ -198,8 +214,10 @@ export function openStore(path, demo = false, advisorPath) {
     if (!all('PRAGMA table_info(connections)').some(({ name }) => name === 'exchangeMode')) {
       db.exec("ALTER TABLE connections ADD COLUMN exchangeMode TEXT CHECK(exchangeMode IN ('phone', 'wechat', 'both'))");
     }
+    if (!all('PRAGMA table_info(sessions)').some(({ name }) => name === 'adminKey')) {
+      db.exec('ALTER TABLE sessions ADD COLUMN adminKey TEXT');
+    }
     db.exec('DROP INDEX IF EXISTS connections_open');
-    if (demo) seedDemo({ get, run });
   });
 
   function inviteCode() {
@@ -213,6 +231,11 @@ export function openStore(path, demo = false, advisorPath) {
   const profile = (userId) => get('SELECT * FROM profiles WHERE userId = ?', userId);
   const registrationDetails = (userId) => get('SELECT name, gender, enrollmentYear, phone, wechat FROM registrant_details WHERE userId = ?', userId);
   const hasStudentId = (userId) => !!get('SELECT 1 FROM student_identifiers WHERE userId = ?', userId);
+  const requireUnusedStudentId = (studentId, userId = 0) => {
+    if (get('SELECT 1 FROM student_identifiers WHERE studentId = ? AND userId != ?', studentId, userId)) {
+      throw new InputError('这个学号已登记，请用原账号登录。', 409);
+    }
+  };
   const membership = (userId) => get('SELECT * FROM memberships WHERE userId = ?', userId);
   const team = (teamId) => get('SELECT * FROM teams WHERE id = ? AND active = 1', teamId);
   const requireProfile = (userId, missingStudentIdMessage = '请先在组队偏好中填写学号。') => {
@@ -300,7 +323,7 @@ export function openStore(path, demo = false, advisorPath) {
       registration: savedProfile ? registrationDetails(user.id) ?? null : null,
       resume: get('SELECT filename FROM resumes WHERE userId = ?', user.id) ?? null,
     };
-    if (!browse) return { viewer, teams: [], people: [], myTeam: null, requests: [] };
+    if (!browse) return { viewer, teams: [], people: [], myTeam: null, requests: [], relatedTeams: [], connections: [], advisors: [] };
     const own = user ? membership(user.id) : null;
     const involvedTeams = user ? all('SELECT DISTINCT teamId FROM requests WHERE userId = ?', user.id) : [];
     const involvedIds = new Set(involvedTeams.map((row) => row.teamId));
@@ -318,7 +341,7 @@ export function openStore(path, demo = false, advisorPath) {
       const item = publicTeam(row, members.get(row.id) ?? []);
       if (row.id === own?.teamId) {
         const contacts = all(`SELECT u.id AS userId, u.email FROM memberships m
-          JOIN users u ON u.id = m.userId WHERE m.teamId = ?`, row.id);
+          JOIN users u ON u.id = m.userId WHERE m.teamId = ? AND u.email NOT LIKE ?`, row.id, `%${internalEmailSuffix}`);
         myTeam = { ...item, contacts, advisor: readAdvisor(row.id), inviteCode: user.id === row.captainId ? row.code : null };
       }
       if (item.recruiting || item.completed) teams.push(item);
@@ -338,19 +361,38 @@ export function openStore(path, demo = false, advisorPath) {
                  WHERE r.userId = ? OR t.captainId = ? ORDER BY r.createdAt DESC, r.id DESC`,
     user.id, user.id, user.id) : [];
     const connections = user ? all(`SELECT c.id, c.senderId, c.recipientId, c.message, c.status, c.exchangeMode,
-      p.name, CASE WHEN c.status = 'accepted' AND c.exchangeMode IS NULL THEN u.email ELSE NULL END AS email,
+      p.name, CASE WHEN c.status = 'accepted' AND c.exchangeMode IS NULL AND u.email NOT LIKE ? THEN u.email END AS email,
       (origin.connectionId IS NOT NULL) AS sharesPhone, shared.phone, shared.wechat
       FROM connections c JOIN users u ON u.id = CASE WHEN c.senderId = ? THEN c.recipientId ELSE c.senderId END
       JOIN profiles p ON p.userId = u.id
       LEFT JOIN connection_contacts origin ON origin.connectionId = c.id AND origin.userId = c.senderId
       LEFT JOIN connection_contacts shared ON shared.connectionId = c.id AND shared.userId = u.id AND c.status = 'accepted'
       WHERE c.senderId = ? OR c.recipientId = ? ORDER BY c.createdAt DESC, c.id DESC`,
-    user.id, user.id, user.id) : [];
+    `%${internalEmailSuffix}`, user.id, user.id, user.id) : [];
     return { viewer, teams, people, myTeam, requests, relatedTeams, connections, advisors: user ? advisorChoices : [] };
   }
 
   return {
     db, get, all, run, transaction, getState,
+    registerStudent(body) {
+      const { name, studentId } = studentCredentials(body);
+      return transaction(() => {
+        requireUnusedStudentId(studentId);
+        const { lastInsertRowid } = run('INSERT INTO users (email, studentName) VALUES (?, ?)',
+          `student-${randomUUID()}${internalEmailSuffix}`, name);
+        run('INSERT INTO student_identifiers (userId, studentId) VALUES (?, ?)', lastInsertRowid, studentId);
+        return Number(lastInsertRowid);
+      });
+    },
+    findStudent(body) {
+      const { name, studentId } = studentCredentials(body);
+      const candidates = all(`SELECT u.id, ${studentNameSQL} AS name
+        FROM student_identifiers s JOIN users u ON u.id = s.userId
+        LEFT JOIN profiles p ON p.userId = s.userId LEFT JOIN registrant_details d ON d.userId = s.userId
+        WHERE s.studentId = ?`, studentId);
+      const matches = candidates.filter((entry) => entry.name?.normalize('NFC').toLowerCase() === name.toLowerCase());
+      return matches.length === 1 ? matches[0].id : null;
+    },
     listAdvisors() {
       return [...advisorsById.values()];
     },
@@ -365,9 +407,10 @@ export function openStore(path, demo = false, advisorPath) {
       run('DELETE FROM resumes WHERE userId = ?', userId);
     },
     listStudentIds() {
-      return all(`SELECT p.userId, p.name, p.grade, p.major, s.studentId
-                  FROM profiles p JOIN student_identifiers s ON s.userId = p.userId
-                  ORDER BY p.name, p.userId`);
+      return all(`SELECT s.userId, ${studentNameSQL} AS name, p.grade, p.major, s.studentId
+        FROM student_identifiers s JOIN users u ON u.id = s.userId
+        LEFT JOIN profiles p ON p.userId = s.userId LEFT JOIN registrant_details d ON d.userId = s.userId
+        ORDER BY name, s.userId`);
     },
     registrationOverview() {
       return transaction(() => {
@@ -436,12 +479,14 @@ export function openStore(path, demo = false, advisorPath) {
              availability = excluded.availability, skills = excluded.skills, bio = excluded.bio,
              visible = excluded.visible, grade = excluded.grade, major = excluded.major`, userId, ...values);
         if (studentId) {
+          requireUnusedStudentId(studentId, userId);
           run(`INSERT INTO student_identifiers (userId, studentId) VALUES (?, ?)
                ON CONFLICT(userId) DO UPDATE SET studentId = excluded.studentId`, userId, studentId);
         }
         run(`INSERT INTO registrant_details (userId, name, gender, enrollmentYear, phone, wechat) VALUES (?, ?, ?, ?, ?, ?)
           ON CONFLICT(userId) DO UPDATE SET name = excluded.name, gender = excluded.gender,
           enrollmentYear = excluded.enrollmentYear, phone = excluded.phone, wechat = excluded.wechat`, userId, ...registration);
+        run('UPDATE users SET studentName = ? WHERE id = ? AND studentName IS NOT NULL', values[0], userId);
       });
     },
     createTeam(userId, body) {

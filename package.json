@@ -10,14 +10,13 @@
     "dev": "vite",
     "build": "vite build",
     "start": "node --env-file-if-exists=.env server/index.js",
-    "demo": "node --env-file-if-exists=.env server/index.js --demo",
+    "setup:admin": "node --env-file-if-exists=.env server/setup-admin.js",
     "test": "node --test"
   },
   "dependencies": {
     "express": "^5.1.0",
     "fflate": "^0.8.3",
     "lucide-react": "^0.468.0",
-    "nodemailer": "^10.6.3",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

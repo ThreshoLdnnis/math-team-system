@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { ArrowRight, Layers3, UserRoundPlus } from 'lucide-react';
 import { drawPack, PACK_SIZE } from './draw.js';
 import stageDocument from './stage.html?raw';
+import { useLanguage } from '../i18n.jsx';
 
 function recalled(key) {
   try {
@@ -11,19 +12,20 @@ function recalled(key) {
 }
 
 export function PackPage({ state, refresh, show, go }) {
-  const scope = 'mcm:pack:' + (state.demo ? 'demo:' : 'club:') + (state.viewer?.id ?? 'guest');
+  const locale = useLanguage();
+  const { t } = locale;
+  const scope = 'mcm:pack:club:' + (state.viewer?.id ?? 'guest');
   const seen = useRef(null);
   const activeFrame = useRef(null);
   const hand = useRef([]);
-  const canBrowse = state.demo || !!state.viewer?.profile;
+  const canBrowse = !!state.viewer?.profile;
   const count = canBrowse ? state.people.length : 0;
   const waiting = canBrowse && count < PACK_SIZE;
-  const pool = (state.demo ? '演示卡池' : '报名卡池') + (canBrowse ? '  /  ' + count + ' 位同学' : '');
-  const enrollLabel = state.viewer?.profile?.visible ? '编辑个人资料' : '报名加入卡池';
+  const pool = canBrowse ? t('报名卡池  /  {count} 位同学', { count }) : t('报名卡池');
+  const enrollLabel = t(state.viewer?.profile?.visible ? '编辑个人资料' : '报名加入卡池');
 
   function enroll() {
-    go('prefs');
-    if (!state.viewer) show({ kind: 'login' });
+    go(state.viewer ? 'prefs' : 'register');
   }
 
   // The stage lives in its own document so its viewport, sounds and physics
@@ -31,6 +33,10 @@ export function PackPage({ state, refresh, show, go }) {
   function bindStage(frame) {
     activeFrame.current = frame;
     if (!frame) return;
+    if (frame.stageLanguage !== locale) {
+      frame.stageLanguage = locale;
+      frame.refreshStageLanguage?.();
+    }
     const caption = frame.contentDocument?.getElementById('poolCaption');
     if (caption) caption.textContent = pool;
     const label = frame.contentDocument?.getElementById('enrollLabel');
@@ -38,12 +44,11 @@ export function PackPage({ state, refresh, show, go }) {
     frame.enroll = enroll;
     frame.drawTeammates = async () => {
       if (!canBrowse) {
-        if (state.viewer) enroll();
-        else show({ kind: 'login' });
+        enroll();
         throw new Error('完成组队报名后即可抽卡。');
       }
       const fresh = await refresh();
-      if (activeFrame.current !== frame || fresh.viewer?.id !== state.viewer?.id || (!fresh.demo && !fresh.viewer?.profile)) {
+      if (activeFrame.current !== frame || fresh.viewer?.id !== state.viewer?.id || !fresh.viewer?.profile) {
         throw new Error('卡池已更新，请重新开包。');
       }
       const pack = drawPack(fresh.people, seen.current ?? recalled(scope));
@@ -67,15 +72,15 @@ export function PackPage({ state, refresh, show, go }) {
   }
 
   if (waiting) return <section className="pool-waiting" aria-labelledby="pack-title">
-    <header className="waiting-heading"><div><h1 id="pack-title">队友卡包</h1><p>{pool}</p></div>
+    <header className="waiting-heading"><div><h1 id="pack-title">{t("队友卡包")}</h1><p>{pool}</p></div>
       <button type="button" className="enroll-link" onClick={enroll}><UserRoundPlus size={16}/>{enrollLabel}</button>
     </header>
     <div className="pack-empty">
-      <Layers3 size={40}/><h2>{count ? '还差 ' + (PACK_SIZE - count) + ' 位就能开包' : '卡池正在等第一位队友'}</h2>
-      <p>{count ? '你可以先到名册查看已报名的队友。' : '公开报名名片后，其他同学就能抽到你。'}</p>
-      <button type="button" className="open-action" onClick={count ? () => go('directory') : enroll}>{count ? '查看队友名册' : '填写报名卡'} <ArrowRight size={15}/></button>
+      <Layers3 size={40}/><h2>{count ? t('还差 {count} 位就能开包', { count: PACK_SIZE - count }) : t("卡池正在等第一位队友")}</h2>
+      <p>{count ? t("你可以先到名册查看已报名的队友。") : t("公开报名名片后，其他同学就能抽到你。")}</p>
+      <button type="button" className="open-action" onClick={count ? () => go('directory') : enroll}>{count ? t("查看队友名册") : t("填写报名卡")} <ArrowRight size={15}/></button>
     </div>
   </section>;
-  return <iframe className="team-stage" title="队友卡包互动展台" data-scope={scope}
+  return <iframe className="team-stage" title={t("队友卡包互动展台")} data-scope={scope}
     data-pool={pool} data-enroll-label={enrollLabel} ref={bindStage} srcDoc={stageDocument} />;
 }

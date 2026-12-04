@@ -2,8 +2,8 @@ import express from 'express';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { siteName } from '../shared/options.js';
+import { loadAdminCredentials } from './admin-credentials.js';
 import { createAuth } from './auth.js';
-import { demoAccounts } from './demo.js';
 import { InputError, openStore } from './store.js';
 import { registrationWorkbook } from './registration-export.js';
 
@@ -22,13 +22,11 @@ function resumeFilename(header = '') {
 }
 
 export function createApp({
-  demo = false, database, secureCookies = false, publicOrigin, adminEmails = '', advisorPath,
-  contestYear = 2027, ...mailConfig
+  database, secureCookies = false, publicOrigin, adminCredentials = null, advisorPath,
+  contestYear = 2027,
 } = {}) {
-  const store = openStore(database ?? localPath(demo ? '../data/demo.sqlite' : '../data/club.sqlite'), demo, advisorPath);
-  const auth = createAuth(store, { ...mailConfig, secureCookies });
-  const admins = new Set(adminEmails.split(',').map((email) => email.trim().toLowerCase()).filter(Boolean));
-  const isAdmin = (viewer) => !!viewer && admins.has(viewer.email.toLowerCase());
+  const store = openStore(database ?? localPath('../data/club.sqlite'), advisorPath);
+  const auth = createAuth(store, { secureCookies, adminCredentials });
   const year = Number(contestYear);
   if (!Number.isInteger(year) || year < 2000 || year > 2099) throw new Error('CONTEST_YEAR 必须是四位参赛年份。');
   const app = express();
@@ -63,21 +61,18 @@ export function createApp({
 
   api.get('/state', (req, res) => {
     const viewer = auth.viewer(req);
-    const state = store.getState(viewer, demo || !!viewer);
-    if (state.viewer) state.viewer.isAdmin = isAdmin(viewer);
-    res.json({ ...state, demo, emailLogin: auth.enabled && !demo,
-      demoAdminLogin: demo && admins.has(demoAccounts.admin) });
+    const state = store.getState(viewer, !!viewer);
+    if (state.viewer) {
+      state.viewer.isAdmin = viewer.isAdmin;
+      state.viewer.username = viewer.username;
+    }
+    res.json({ ...state, adminLogin: auth.adminEnabled });
   });
   function requireAdmin(req) {
     const viewer = auth.viewer(req);
     if (!viewer) throw new InputError('请先登录。', 401);
-    if (!isAdmin(viewer)) throw new InputError('仅管理员可以查看报名管理数据。', 403);
+    if (!viewer.isAdmin) throw new InputError('仅管理员可以查看报名管理数据。', 403);
     return viewer;
-  }
-  function checkAdminLogin(data) {
-    if (data.purpose === 'admin' && !admins.has(typeof data.email === 'string' ? data.email.trim().toLowerCase() : '')) {
-      throw new InputError('请使用已授权的管理员邮箱。', 403);
-    }
   }
   api.get('/admin/students', (req, res) => {
     requireAdmin(req);
@@ -106,23 +101,17 @@ export function createApp({
     const { unassigned } = store.registrationOverview();
     res.attachment(`${year}美赛未入队同学.xlsx`).send(registrationWorkbook({ unassigned }, year));
   });
-  api.post('/auth/code', async (req, res) => {
-    if (demo) throw new InputError('演示模式请使用演示账号。', 403);
-    checkAdminLogin(body(req));
-    await auth.requestCode(body(req).email, req.ip);
+  api.post('/auth/register', (req, res) => {
+    auth.registerStudent(req, res, body(req));
+    res.status(201).json({ ok: true });
+  });
+  api.post('/auth/login', (req, res) => {
+    auth.signInStudent(req, res, body(req));
     res.json({ ok: true });
   });
-  api.post('/auth/verify', (req, res) => {
-    if (demo) throw new InputError('演示模式请使用演示账号。', 403);
-    checkAdminLogin(body(req));
-    auth.verifyCode(req, res, body(req).email, body(req).code);
-    res.json({ ok: true });
-  });
-  api.post('/auth/demo', (req, res) => {
-    const { account } = body(req);
-    if (!demo || !Object.hasOwn(demoAccounts, account)) throw new InputError('该演示入口不可用。', 404);
-    if (account === 'admin' && !admins.has(demoAccounts.admin)) throw new InputError('演示管理员尚未配置。', 403);
-    auth.signIn(req, res, demoAccounts[account]);
+  api.post('/auth/admin', async (req, res) => {
+    const { username, password } = body(req);
+    await auth.signInAdmin(req, res, username, password);
     res.json({ ok: true });
   });
   api.post('/auth/logout', (req, res) => {
@@ -201,26 +190,19 @@ export function createApp({
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
-  const demo = process.argv.includes('--demo');
-  const host = demo ? '127.0.0.1' : process.env.HOST ?? '127.0.0.1';
+  const host = process.env.HOST ?? '127.0.0.1';
   const port = Number(process.env.PORT ?? '4180');
-  const publicOrigin = !demo && process.env.PUBLIC_ORIGIN
+  const publicOrigin = process.env.PUBLIC_ORIGIN
     ? new URL(process.env.PUBLIC_ORIGIN).origin : undefined;
   const { app } = createApp({
-    demo, publicOrigin,
-    adminEmails: process.env.ADMIN_EMAILS,
+    publicOrigin,
+    adminCredentials: loadAdminCredentials(process.env.ADMIN_CREDENTIALS_PATH || undefined),
     contestYear: process.env.CONTEST_YEAR,
     advisorPath: process.env.ADVISORS_PATH,
-    database: demo ? process.env.DEMO_DB_PATH : process.env.DB_PATH,
+    database: process.env.DB_PATH,
     secureCookies: publicOrigin?.startsWith('https:') ?? false,
-    smtpUrl: demo ? undefined : process.env.SMTP_URL,
-    smtpFrom: demo ? undefined : process.env.SMTP_FROM,
-    emailDomains: process.env.ALLOWED_EMAIL_DOMAINS,
   });
   app.listen(port, host, () => {
-    console.log(`${siteName}${demo ? '（演示）' : ''} http://${host}:${port}`);
-    if (!demo && (!process.env.SMTP_URL || !process.env.SMTP_FROM)) {
-      console.log('配置 SMTP_URL 和 SMTP_FROM 后即可通过真实邮箱登录。');
-    }
+    console.log(`${siteName} http://${host}:${port}`);
   });
 }

@@ -2,16 +2,18 @@ import { availableExchangeModes, exchangeModes, missingRegistrationField, status
 import { AdvisorInfo } from './AdvisorFields.jsx';
 import { MemberSlots } from './Forms.jsx';
 import { Button, Empty, RoleChip, useSubmit } from './ui.jsx';
+import { useLanguage } from './i18n.jsx';
 
 function RequestRow({ entry, onResolve, onEditProfile, onExchange, viewer }) {
+  const { t, feedback } = useLanguage();
   const { submit, pending, error } = useSubmit((action) => onResolve(entry.id, action, entry.connection));
   const application = entry.kind === 'application';
   const incoming = entry.connection ? entry.incoming : application === !!entry.asCaptain;
   const who = entry.connection ? entry.name : entry.asCaptain ? entry.personName : entry.teamName;
   const mode = exchangeModes[entry.exchangeMode];
-  const subject = mode?.label ?? '联系方式';
-  const label = entry.connection ? (incoming ? `想交换${subject}` : `你申请交换${subject}`)
-    : entry.asCaptain ? (application ? '申请入队' : '收到你的邀请') : (application ? '你已申请' : '邀请你入队');
+  const subject = t(mode?.label ?? '联系方式');
+  const label = entry.connection ? t(incoming ? '想交换{subject}' : '你申请交换{subject}', { subject })
+    : t(entry.asCaptain ? (application ? '申请入队' : '收到你的邀请') : (application ? '你已申请' : '邀请你入队'));
   const academicDetails = [entry.personGrade, entry.personMajor].filter(Boolean).join(' · ');
   const registration = viewer?.registration;
   const missingPhone = entry.connection && entry.sharesPhone && !registration?.phone;
@@ -21,32 +23,33 @@ function RequestRow({ entry, onResolve, onEditProfile, onExchange, viewer }) {
     <div className="request-info">
       <div className="request-title"><strong>{who}</strong><span>{label}</span>{entry.role && <RoleChip role={entry.role} />}</div>
       {entry.email && <a href={`mailto:${entry.email}`}>{entry.email}</a>}
-      {entry.phone && <p>电话 <a href={`tel:${entry.phone.replace(/[ ()-]/g, '')}`}>{entry.phone}</a></p>}
-      {entry.wechat && <p>微信号 {entry.wechat}</p>}
+      {entry.phone && <p>{t("电话")}{" "}<a href={`tel:${entry.phone.replace(/[ ()-]/g, '')}`}>{entry.phone}</a></p>}
+      {entry.wechat && <p>{t("微信号")}{" "}{entry.wechat}</p>}
       {entry.connection && incoming && entry.status === 'pending' && <p className="muted small">
-        {mode ? `同意后，双方可查看彼此的${mode.label}。` :
-          entry.sharesPhone ? '同意后，双方可查看彼此的电话号码、邮箱和已填写的微信号。' : '同意后，双方可查看彼此的邮箱。'}
+        {mode ? t('同意后，双方可查看彼此的{subject}。', { subject }) :
+          entry.sharesPhone ? t("同意后，双方可查看彼此的电话号码、邮箱和已填写的微信号。") : t("同意后，双方可查看彼此的邮箱。")}
       </p>}
       {!!entry.asCaptain && academicDetails && <p className="muted">{academicDetails}</p>}
       {!!entry.asCaptain && entry.personSkills && <p className="muted">{entry.personSkills}</p>}
       {entry.message && <p className="long-text">{entry.message}</p>}
-      {error && <p className="form-error" role="alert">{error}</p>}
+      {error && <p className="form-error" role="alert">{feedback(error)}</p>}
     </div>
     <span className={`request-status ${entry.status === 'pending' ? 'request-status--pending' : ''}`}>
-      {entry.connection && entry.status === 'accepted' ? '已交换' : statusLabels[entry.status]}
+      {entry.connection && entry.status === 'accepted' ? t("已交换") : t(statusLabels[entry.status])}
     </span>
     {entry.status === 'pending' && <div className="request-actions">
       {incoming ? <>
-        <Button variant="outline" disabled={pending} onClick={() => submit('decline')}>婉拒</Button>
-        {missing ? <Button onClick={onEditProfile}>先填写{missing}</Button> :
-          <Button disabled={pending} onClick={() => submit('accept')}>{entry.connection ? '同意交换' : '接受'}</Button>}
-      </> : <Button variant="outline" disabled={pending} onClick={() => submit('withdraw')}>撤回</Button>}
+        <Button variant="outline" disabled={pending} onClick={() => submit('decline')}>{t("婉拒")}</Button>
+        {missing ? <Button onClick={onEditProfile}>{t('先填写{field}', { field: t(missing) })}</Button> :
+          <Button disabled={pending} onClick={() => submit('accept')}>{entry.connection ? t("同意交换") : t("接受")}</Button>}
+      </> : <Button variant="outline" disabled={pending} onClick={() => submit('withdraw')}>{t("撤回")}</Button>}
     </div>}
-    {entry.canUpgrade && <Button variant="outline" onClick={() => onExchange(entry.otherUserId)}>继续交换联系方式</Button>}
+    {entry.canUpgrade && <Button variant="outline" onClick={() => onExchange(entry.otherUserId)}>{t("继续交换联系方式")}</Button>}
   </li>;
 }
 
 export function MyTeam({ state, inboxOnly, show, launch, go, onResolve, notify }) {
+  const { t } = useLanguage();
   const { viewer, myTeam } = state;
   const connections = inboxOnly ? state.connections ?? [] : [];
   const otherUser = (entry) => entry.senderId === viewer?.id ? entry.recipientId : entry.senderId;
@@ -75,63 +78,63 @@ export function MyTeam({ state, inboxOnly, show, launch, go, onResolve, notify }
   }
 
   return <section>
-    <header className="team-heading"><h2>{inboxOnly ? '申请与通知' : myTeam?.name ?? '我的队伍'}</h2>
-      {!inboxOnly && viewer && !myTeam && <p className="sub">你还没有加入队伍。可以建队，或用邀请码加入。</p>}
+    <header className="team-heading"><h2>{inboxOnly ? t("申请与通知") : myTeam?.name ?? t("我的队伍")}</h2>
+      {!inboxOnly && viewer && !myTeam && <p className="sub">{t("你还没有加入队伍。可以建队，或用邀请码加入。")}</p>}
     </header>
-    {!viewer ? <Empty title={inboxOnly ? '登录后查看申请与通知' : '登录后查看组队信息'} action={<Button onClick={() => show({ kind: 'login' })}>登录</Button>} /> :
+    {!viewer ? <Empty title={inboxOnly ? t("登录后查看申请与通知") : t("登录后查看组队信息")} action={<Button onClick={() => show({ kind: 'login' })}>{t("登录")}</Button>} /> :
       <>
         {!inboxOnly && (myTeam ? <>
           <div className="row team-summary">
-            <span className="pill">{myTeam.track}</span><span className="pill">{myTeam.members.length}/3 人</span>
-            {myTeam.openings.length ? <span className="pill warn">还差 {myTeam.openings.length} 人成队</span>
-              : <span className="pill ok">已成队</span>}
-            {!myTeam.recruiting && <span className="pill">已关闭招募</span>}
+            <span className="pill">{t(myTeam.track)}</span><span className="pill">{t('{count}/3 人', { count: myTeam.members.length })}</span>
+            {myTeam.openings.length ? <span className="pill warn">{t('还差 {count} 人成队', { count: myTeam.openings.length })}</span>
+              : <span className="pill ok">{t("已成队")}</span>}
+            {!myTeam.recruiting && <span className="pill">{t("已关闭招募")}</span>}
           </div>
           {captain && !!myTeam.openings.length && <div className="card hi invite-step">
-            <h2>邀请队员 · 还差 {myTeam.openings.length} 人</h2>
+            <h2>{t('邀请队员 · 还差 {count} 人', { count: myTeam.openings.length })}</h2>
             <div className="grid2 invite-options">
-              <div><b>发给认识的人</b><p className="muted small">把邀请链接或邀请码发给想一起参赛的人。</p>
+              <div><b>{t("发给认识的人")}</b><p className="muted small">{t("把邀请链接或邀请码发给想一起参赛的人。")}</p>
                 <div className="row match-actions"><span className="code">{myTeam.inviteCode}</span></div>
-                <div className="row match-actions"><Button className="sm" onClick={copyCode}>复制邀请链接</Button>
-                  <Button variant="plain" className="sm" onClick={() => show({ kind: 'regenerate' })}>换一个邀请码</Button></div></div>
-              <div><b>还没找到人？</b><p className="muted small">去看系统推荐的队友，看中了直接邀请。</p>
-                <div className="row match-actions"><Button variant="outline" className="sm" onClick={() => go('pack')}>抽卡找队友 →</Button></div></div>
+                <div className="row match-actions"><Button className="sm" onClick={copyCode}>{t("复制邀请链接")}</Button>
+                  <Button variant="plain" className="sm" onClick={() => show({ kind: 'regenerate' })}>{t("换一个邀请码")}</Button></div></div>
+              <div><b>{t("还没找到人？")}</b><p className="muted small">{t("去看系统推荐的队友，看中了直接邀请。")}</p>
+                <div className="row match-actions"><Button variant="outline" className="sm" onClick={() => go('pack')}>{t("抽卡找队友 →")}</Button></div></div>
             </div>
           </div>}
           <div className="grid2">
-            <div className="card"><h2>队员</h2>
+            <div className="card"><h2>{t("队员")}</h2>
               <MemberSlots team={myTeam} onRemove={captain
                 ? (id) => show({ kind: 'remove-member', teamId: myTeam.id, id }) : undefined}
                 onEditRole={captain ? (id) => show({ kind: 'edit-member-role', teamId: myTeam.id, id }) : undefined} />
               <div className="row match-actions"><Button variant="danger" className="sm"
                 onClick={() => show({ kind: captain ? 'disband' : 'leave' })}>
-                {captain ? '解散队伍' : '退出队伍'}
+                {captain ? t("解散队伍") : t("退出队伍")}
               </Button></div></div>
-            <div className="card"><h2>队伍信息</h2>
-              <p className="muted small">{[myTeam.school, myTeam.goal, myTeam.collaboration].filter(Boolean).join(' · ')}</p>
+            <div className="card"><h2>{t("队伍信息")}</h2>
+              <p className="muted small">{[myTeam.school, myTeam.goal, myTeam.collaboration].filter(Boolean).map((value) => t(value)).join(' · ')}</p>
               <p className="long-text">{myTeam.description}</p>
-              <h3 className="match-actions">指导老师</h3>
-              {myTeam.advisor ? <AdvisorInfo advisor={myTeam.advisor} /> : <p className="muted small">暂未设置</p>}
+              <h3 className="match-actions">{t("指导老师")}</h3>
+              {myTeam.advisor ? <AdvisorInfo advisor={myTeam.advisor} /> : <p className="muted small">{t("暂未设置")}</p>}
               {captain && <div className="row match-actions">
-                <Button variant="outline" className="sm" onClick={() => show({ kind: 'edit' })}>编辑队伍</Button>
+                <Button variant="outline" className="sm" onClick={() => show({ kind: 'edit' })}>{t("编辑队伍")}</Button>
               </div>}</div>
           </div>
         </> : <div className="grid2 choose">
-          <div className="card hi choice"><h2>我来建队</h2>
-            <p className="muted small">已经有想法，或者已经有想一起参赛的人。建好队伍后，可以分享邀请链接或摇队友。</p>
-            <div className="row match-actions"><Button className="sm" onClick={() => launch({ kind: 'create' })}>建一支队伍 →</Button></div></div>
-          <div className="card choice"><h2>我想加入一支队伍</h2>
-            <p className="muted small">有邀请码可以直接加入，也可以在大厅找一支正在招募第三人的队伍。</p>
-            <div className="row match-actions"><Button variant="outline" className="sm" onClick={() => launch({ kind: 'join' })}>输入邀请码</Button>
-              <Button variant="plain" className="sm" onClick={() => go('recruiting')}>找队伍 →</Button></div></div>
+          <div className="card hi choice"><h2>{t("我来建队")}</h2>
+            <p className="muted small">{t("已经有想法，或者已经有想一起参赛的人。建好队伍后，可以分享邀请链接或摇队友。")}</p>
+            <div className="row match-actions"><Button className="sm" onClick={() => launch({ kind: 'create' })}>{t("建一支队伍 →")}</Button></div></div>
+          <div className="card choice"><h2>{t("我想加入一支队伍")}</h2>
+            <p className="muted small">{t("有邀请码可以直接加入，也可以在大厅找一支正在招募第三人的队伍。")}</p>
+            <div className="row match-actions"><Button variant="outline" className="sm" onClick={() => launch({ kind: 'join' })}>{t("输入邀请码")}</Button>
+              <Button variant="plain" className="sm" onClick={() => go('recruiting')}>{t("找队伍 →")}</Button></div></div>
         </div>)}
         <section className="team-requests" aria-labelledby="request-heading">
-          <h2 id="request-heading">申请与邀请</h2>
+          <h2 id="request-heading">{t("申请与邀请")}</h2>
           {requests.length ? <ul className="list request-list">
             {[...active, ...history].map((entry) => <RequestRow key={`${entry.connection ? 'contact' : 'team'}-${entry.id}`}
               entry={entry} onResolve={onResolve} viewer={viewer}
               onEditProfile={() => go('prefs')} onExchange={(id) => launch({ kind: 'connect', id })} />)}
-          </ul> : <p className="empty">暂无申请或邀请</p>}
+          </ul> : <p className="empty">{t("暂无申请或邀请")}</p>}
         </section>
       </>}
   </section>;

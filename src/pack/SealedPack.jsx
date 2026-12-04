@@ -3,8 +3,10 @@ import { makeSeam, PACK_SIZE } from './draw.js';
 import { Sprite } from './TeammateCard.jsx';
 import cardStyles from './cardStyles.json';
 import './foil.css';
+import { useLanguage } from '../i18n.jsx';
 
 export function SealedPack({ opening, onOpen, onRip, serial }) {
+  const { t } = useLanguage();
   const [edge] = useState(makeSeam);
   const [pull, setPull] = useState(0);
   const drag = useRef(null);
@@ -37,7 +39,7 @@ export function SealedPack({ opening, onOpen, onRip, serial }) {
     setPull(0);
     if (!cancel && start.amount >= .7) onOpen();
   }
-  return <button type="button" className={'sealed-pack' + (opening ? ' is-opening' : '')} aria-label="撕开队友卡包" aria-disabled={opening}
+  return <button type="button" className={'sealed-pack' + (opening ? ' is-opening' : '')} aria-label={t("撕开队友卡包")} aria-disabled={opening}
     style={{ '--pull': progress, '--sign': direction.current, '--front': front + '%' }}
     onPointerDown={(event) => {
       if (opening || !event.isPrimary || event.button !== 0) return;
@@ -53,7 +55,7 @@ export function SealedPack({ opening, onOpen, onRip, serial }) {
       <span className="pack-image pack-lower" style={{clipPath: bottomClip}} aria-hidden="true">
         <span className="pack-brand">MATE<span>PACK</span></span>
         <span className="pack-emblem"><Sprite character={cardStyles[(serial + 8) % cardStyles.length].character}/></span>
-        <span className="pack-print"><b>队友补给包</b><small>{PACK_SIZE} CARDS</small></span>
+        <span className="pack-print"><b>{t("队友补给包")}</b><small>{PACK_SIZE} CARDS</small></span>
       </span>
       <span className="pack-attached" style={{clipPath:joined}} aria-hidden="true">{strip}</span>
       <span className="pack-strip" style={{clipPath:loose}} aria-hidden="true">{strip}</span>

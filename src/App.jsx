@@ -2,16 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, ArrowUpRight, Megaphone } from 'lucide-react';
 import { PackPage } from './pack/PackPage.jsx';
 import { availableExchangeModes, missingRegistrationField, siteName } from '../shared/options.js';
+import { StudentAuthForm } from './AuthForms.jsx';
 import { api } from './api.js';
 import { Market } from './Market.jsx';
 import { AccountPage, PersonalPage } from './MemberPages.jsx';
-import { ContactExchangeForm, JoinForm, LoginForm, MemberRoleForm, PersonDetail, ProfilePage, RequestForm, TeamDetail, TeamForm } from './Forms.jsx';
+import { ContactExchangeForm, JoinForm, MemberRoleForm, PersonDetail, ProfilePage, RequestForm, TeamDetail, TeamForm } from './Forms.jsx';
 import { Button, Dialog, Empty, Form } from './ui.jsx';
+import { useLanguage } from './i18n.jsx';
 
 const routes = {
   pack: '#/', directory: '#/lobby', profile: '#/profile', prefs: '#/profile/edit',
   recruiting: '#/lobby/teams', advisors: '#/lobby/advisors',
   team: '#/profile/team', inbox: '#/profile/inbox', account: '#/account',
+  register: '#/register',
   admin: '#/account/admin', 'admin-students': '#/account/students',
 };
 const oldRoutes = {
@@ -26,24 +29,35 @@ const currentPage = () => Object.keys(routes).find(key => routes[key] === window
   ?? oldRoutes[window.location.hash] ?? (sharedCode() ? 'team' : 'pack');
 
 function Header({ page, state }) {
+  const { t, language, toggleLanguage } = useLanguage();
   const section = ['prefs','team'].includes(page) ? 'profile' :
-    ['advisors','recruiting'].includes(page) ? 'directory' : ['admin','admin-students'].includes(page) ? 'account' : page;
-  const items = [['pack','抽卡找队友'],['directory','组队大厅'],['profile','个人主页'],['inbox','申请与通知'],['account','账号管理']];
+    ['advisors','recruiting'].includes(page) ? 'directory' : ['register','admin','admin-students'].includes(page) ? 'account' : page;
+  const items = [['pack','抽卡找队友'],['directory','组队大厅'],['profile','个人主页'],['inbox','申请与通知'],
+    ['account', state?.viewer ? '账号管理' : '登录 / 注册']];
   const pending = (state?.requests ?? []).filter(r => r.status === 'pending' && (r.kind === 'application') === !!r.asCaptain).length
     + (state?.connections ?? []).filter(r => r.status === 'pending' && r.recipientId === state.viewer?.id).length;
   return <header className="top">
     <a href="#/" className="brand"><img src="/brand/mathsoul.png" width="44" height="44" alt=""/>{siteName}</a>
-    <nav id="nav" aria-label="主导航">
-      {items.map(([key,label]) => <a key={key} href={routes[key]} aria-current={section === key ? 'page' : undefined}
+    <nav id="nav" aria-label={t("主导航")}>
+      {items.map(([key,source]) => {
+        const label = t(source);
+        return <a key={key} href={routes[key]} aria-current={section === key ? 'page' : undefined}
         className={section === key ? 'on' : undefined} data-nav={key}
-        aria-label={key === 'inbox' ? label : undefined} title={key === 'inbox' ? (pending ? `申请与通知 · ${pending} 项待处理` : label) : undefined}>
+        aria-label={key === 'inbox' ? label : undefined}
+        title={key === 'inbox' ? (pending ? t('申请与通知 · {count} 项待处理', { count: pending }) : label) : undefined}>
         {key === 'inbox' ? <><Megaphone size={20} aria-hidden="true"/>{pending > 0 && <span className="notification-count">{pending}</span>}</> : label}
-        {key === 'account' && <ArrowUpRight size={15}/>}</a>)}
+        {key === 'account' && <ArrowUpRight size={15}/>}</a>;
+      })}
+      <button className="nav-language" type="button" onClick={toggleLanguage}
+        aria-label={language === 'en' ? 'Switch to Chinese' : '切换为英文'}>
+        <span lang={language === 'en' ? 'zh-CN' : 'en'}>{language === 'en' ? '中文' : 'English'}</span>
+      </button>
     </nav>
   </header>;
 }
 
 export function App() {
+  const { t, feedback } = useLanguage();
   const [state, setState] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [page, setPage] = useState(currentPage);
@@ -153,10 +167,11 @@ export function App() {
     const profile = viewer?.profile;
     const team = [...state.teams, ...(state.relatedTeams ?? []), myTeam].find((item) => item?.id === id);
     const person = state.people.find((item) => item.id === id);
-    if (kind === 'login') return ['登录 MathSoul', <LoginForm state={state} onLogin={async () => {
+    if (kind === 'login') return [t('MathSoul 学生账号'), <StudentAuthForm onLogin={async (mode) => {
       const next = await refresh();
       show(null);
       if (modal.resume) launch(modal.resume, next);
+      else if (mode === 'register' || !next.viewer?.profile) go('prefs');
     }} />];
     if (kind === 'team' && team) return [team.name, <TeamDetail {...{ team, viewer, myTeam, requests, show, launch, go }} />];
     if (kind === 'person' && person) return [person.name, <PersonDetail skin={modal.skin} {...{ person, state, launch, show, go }} />];
@@ -164,7 +179,7 @@ export function App() {
       const exchanges = (state.connections ?? []).filter((entry) => entry.senderId === id || entry.recipientId === id);
       const contact = person ?? exchanges.find((entry) => entry.status === 'accepted');
       const modes = availableExchangeModes(exchanges);
-      if (contact && modes.length) return [`向 ${contact.name} 申请交换联系方式`, <ContactExchangeForm
+      if (contact && modes.length) return [t('向 {name} 申请交换联系方式', { name: contact.name }), <ContactExchangeForm
         viewer={viewer} modes={modes} preferredMode={modal.exchangeMode}
         onEditProfile={(exchangeMode) => {
           setAfterProfile({ kind, id, exchangeMode });
@@ -172,35 +187,35 @@ export function App() {
           go('prefs');
         }} onSend={(body) => finish(`/people/${id}/connect`, 'POST', body, '已发送交换申请。', 'inbox')} />];
     }
-    if (kind === 'create') return ['创建队伍', <TeamForm profile={profile} advisors={advisors} onSave={async (body) => {
+    if (kind === 'create') return [t('创建队伍'), <TeamForm profile={profile} advisors={advisors} onSave={async (body) => {
       const next = await finish('/teams', 'POST', body, '队伍已创建。', 'team');
       if (id && next.people.some((candidate) => candidate.id === id) && next.myTeam?.recruiting) {
         show({ kind: 'invite', id });
       }
     }} />];
-    if (kind === 'join') return ['加入一支队伍', <JoinForm profile={profile} code={modal.code}
+    if (kind === 'join') return [t('加入一支队伍'), <JoinForm profile={profile} code={modal.code}
       onJoin={(body) => finish('/teams/join', 'POST', body, '已加入队伍。', 'team')} />];
-    if (kind === 'edit' && myTeam) return ['编辑队伍', <TeamForm team={myTeam} profile={profile} advisors={advisors}
+    if (kind === 'edit' && myTeam) return [t('编辑队伍'), <TeamForm team={myTeam} profile={profile} advisors={advisors}
       onSave={(body) => finish(`/teams/${myTeam.id}`, 'PUT', body, '队伍已更新。')} />];
     if (kind === 'edit-member-role' && myTeam && myTeam.id === modal.teamId && myTeam.captainId === viewer?.id) {
       const member = myTeam.members.find((item) => item.userId === id);
-      if (member) return [`调整 ${member.name} 的分工`,
+      if (member) return [t('调整 {name} 的分工', { name: member.name }),
         <MemberRoleForm team={myTeam} member={member} requests={requests} onCancel={() => show(null)}
           onSave={(body) => finish(`/teams/${modal.teamId}/members/${id}/role`, 'PUT', body, '队内分工已更新。')} />];
     }
     if (kind === 'remove-member' && myTeam && myTeam.id === modal.teamId && myTeam.captainId === viewer?.id) {
       const member = myTeam.members.find((item) => item.userId === id && item.userId !== myTeam.captainId);
-      if (member) return [`移出 ${member.name}`,
-        <Form label="确认移出" submitVariant="danger"
-          secondary={<Button variant="outline" onClick={() => show(null)}>取消</Button>}
+      if (member) return [t('移出 {name}', { name: member.name }),
+        <Form label={t("确认移出")} submitVariant="danger"
+          secondary={<Button variant="outline" onClick={() => show(null)}>{t("取消")}</Button>}
           onSubmit={() => finish(`/teams/${modal.teamId}/members/${id}`, 'DELETE', undefined, '队员已移出。')}>
-          <p>移出后，{member.name} 将离开队伍，「{member.role}」分工会重新空出。</p>
+          <p>{t('移出后，{name} 将离开队伍，「{role}」分工会重新空出。', { name: member.name, role: t(member.role) })}</p>
         </Form>];
     }
     if ((kind === 'apply' && team?.openings.length) || (kind === 'invite' && person && myTeam?.openings.length)) {
       const invite = kind === 'invite';
       const requestedTeam = invite ? myTeam : team;
-      return [invite ? `邀请 ${person.name} 入队` : `申请加入「${team.name}」`,
+      return [invite ? t('邀请 {name} 入队', { name: person.name }) : t('申请加入「{name}」', { name: team.name }),
         <RequestForm kind={kind} team={requestedTeam} person={person} userRole={profile?.role}
           onSend={(body) => finish('/requests', 'POST',
             { ...body, teamId: requestedTeam.id, userId: person?.id, kind: invite ? 'invitation' : 'application' },
@@ -214,10 +229,10 @@ export function App() {
     const action = teamActions[kind];
     if (action && myTeam) {
       const [title, text, path, message] = action;
-      return [title, <Form label={title}
-        onSubmit={() => finish(`/teams/${myTeam.id}/${path}`, 'POST', undefined, message)}><p>{text}</p></Form>];
+      return [t(title), <Form label={t(title)}
+        onSubmit={() => finish(`/teams/${myTeam.id}/${path}`, 'POST', undefined, message)}><p>{t(text)}</p></Form>];
     }
-    return ['信息已更新', <p className="muted">这条信息当前不可用，请返回查看最新状态。</p>];
+    return [t('信息已更新'), <p className="muted">{t("这条信息当前不可用，请返回查看最新状态。")}</p>];
   }
 
   const dialog = dialogContent();
@@ -226,16 +241,16 @@ export function App() {
     <a className="skip-link" href="#main-content" onClick={(event) => {
       event.preventDefault();
       document.getElementById('main-content')?.focus();
-    }}>跳转到正文</a>
+    }}>{t("跳转到正文")}</a>
     <Header page={page} state={state} />
     <main id="main-content" tabIndex={-1} className={isPackPage ? 'studio-main' : undefined}>
       {state ? <>
-        {isPackPage && <PackPage key={`${state.demo}:${state.viewer?.id ?? 'guest'}`} {...{state, refresh, show, go}} />}
+        {isPackPage && <PackPage key={state.viewer?.id ?? 'guest'} {...{state, refresh, show, go}} />}
         {['directory','recruiting','advisors'].includes(page) && <Market key={page + (state.viewer?.id ?? 'guest')} {...{ page, state, launch, show, go }}
           onSelectAdvisor={(id) => update(`/teams/${state.myTeam.id}/advisor`, 'PUT', { id }, '已更新队伍的指导老师。')} />}
         {['profile','team','inbox'].includes(page) && <PersonalPage key={state.viewer?.id ?? 'guest'} {...{page, state, show, launch, go, notify}}
           onResolve={(id, action, connection) => update(`/${connection ? 'connections' : 'requests'}/${id}`, 'POST', { action }, '已处理。')} />}
-        {['account','admin','admin-students'].includes(page) && <AccountPage key={state.viewer?.id ?? 'guest'} {...{page, state, refresh, logout}} />}
+        {['account','register','admin','admin-students'].includes(page) && <AccountPage key={state.viewer?.id ?? 'guest'} {...{page, state, refresh, logout, go}} />}
         {page === 'prefs' && <ProfilePage key={state.viewer?.id} viewer={state.viewer} show={show} onResumeChange={async (message) => {
           await refresh();
           notify(message);
@@ -246,12 +261,12 @@ export function App() {
             launch(afterProfile, next);
           } else go('profile');
         }} />}
-      </> : loadError ? <Empty title={loadError} action={<Button onClick={() =>
-        refresh().catch((error) => setLoadError(error.message))}>重试</Button>} /> :
-        <p className="loading" role="status">正在加载组队站…</p>}
+      </> : loadError ? <Empty title={feedback(loadError)} action={<Button onClick={() =>
+        refresh().catch((error) => setLoadError(error.message))}>{t("重试")}</Button>} /> :
+        <p className="loading" role="status">{t("正在加载组队站…")}</p>}
     </main>
-    {!isPackPage && <footer className="foot"><span>{siteName}</span>{state?.demo && <span>本地演示 · 组队数据为虚构</span>}</footer>}
-    {notice && <div className="toast" role="status"><Check size={19} aria-hidden="true" />{notice}</div>}
+    {!isPackPage && <footer className="foot"><span>{siteName}</span></footer>}
+    {notice && <div className="toast" role="status"><Check size={19} aria-hidden="true" />{feedback(notice)}</div>}
     {dialog && <Dialog key={`${modal.kind}-${modal.id ?? ''}`} title={dialog[0]} onClose={() => show(null)}>{dialog[1]}</Dialog>}
   </>;
 }

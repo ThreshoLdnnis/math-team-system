@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, X } from 'lucide-react';
+import { useLanguage } from './i18n.jsx';
 
 export function Button({ children, variant = 'primary', type = 'button', className = '', ...props }) {
   const styles = { primary: 'pri', outline: '', plain: 'ghost', danger: 'danger' };
@@ -13,7 +14,8 @@ export function ActionLink({ children, onClick }) {
 }
 
 export function RoleChip({ role, prefix }) {
-  return <span className="pill">{prefix && `${prefix} `}{role}</span>;
+  const { t } = useLanguage();
+  return <span className="pill">{prefix && `${t(prefix)} `}{t(role)}</span>;
 }
 
 export function SelectBox({ children, ...props }) {
@@ -25,13 +27,15 @@ export function Field({ label, children }) {
 }
 
 export function Choices({ label, name, values, value, placeholder, required = true, optionLabels }) {
+  const { t } = useLanguage();
   return <Field label={label}><SelectBox name={name} defaultValue={value ?? ''} required={required}>
     {placeholder && <option value="" disabled>{placeholder}</option>}
-    {values.map((option) => <option key={option} value={option}>{optionLabels?.[option] ?? option}</option>)}
+    {values.map((option) => <option key={option} value={option}>{t(optionLabels?.[option] ?? option)}</option>)}
   </SelectBox></Field>;
 }
 
 export function Dialog({ title, onClose, children }) {
+  const { t } = useLanguage();
   const element = useRef(null);
   useEffect(() => {
     const dialog = element.current;
@@ -44,7 +48,7 @@ export function Dialog({ title, onClose, children }) {
     <div className="dialog-content">
       <header className="dialog-heading">
         <h2 id="dialog-heading">{title}</h2>
-        <button type="button" className="icon-button" aria-label="关闭" onClick={onClose}><X size={22} /></button>
+        <button type="button" className="icon-button" aria-label={t("关闭")} onClick={onClose}><X size={22} /></button>
       </header>
       {children}
     </div>
@@ -69,15 +73,16 @@ export function useSubmit(callback) {
 }
 
 export function Form({ children, onSubmit, label, className = '', secondary, submitVariant, submitDisabled }) {
+  const { t, feedback } = useLanguage();
   const { submit, pending, error } = useSubmit(onSubmit);
   return <form className={`form ${className}`} onSubmit={(event) => {
     event.preventDefault();
     submit(Object.fromEntries(new FormData(event.currentTarget)));
   }}>
     {children}
-    {error && <p className="form-error" role="alert">{error}</p>}
+    {error && <p className="form-error" role="alert">{feedback(error)}</p>}
     <div className="row form-actions">
-      <Button type="submit" variant={submitVariant} disabled={pending || submitDisabled}>{pending ? '正在提交…' : label}</Button>
+      <Button type="submit" variant={submitVariant} disabled={pending || submitDisabled}>{pending ? t("正在提交…") : label}</Button>
       {secondary}
     </div>
   </form>;

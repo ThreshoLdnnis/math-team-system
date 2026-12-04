@@ -11,19 +11,17 @@ function readEntries(path) {
   return entries;
 }
 
-function readDirectory(path, demo) {
+function readDirectory(path) {
   try {
     return readEntries(path ?? localAdvisorsFile);
   } catch (error) {
     if (path || error.code !== 'ENOENT') throw error;
   }
-  const entries = readEntries(defaultAdvisorsFile);
-  // Retain sample advisors for teams saved in earlier demo databases.
-  return demo ? [...entries, ...readEntries(exampleAdvisorsFile)] : entries;
+  return readEntries(defaultAdvisorsFile);
 }
 
-export function loadAdvisors({ path, demo }) {
-  const entries = readDirectory(path, demo);
+export function loadAdvisors({ path }) {
+  const entries = readDirectory(path);
   const byId = new Map();
   const choices = [];
   for (const entry of entries) {

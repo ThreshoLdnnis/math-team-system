@@ -1,5 +1,6 @@
 import { PACK_BRAND, PACK_THEMES, RARITY_META, MASCOT_CONFIG, CARD_POOL } from './cards-config.js';
 import { createSoundController } from './sound.js';
+import { bindCopy, feedback, setCopy, t } from './copy.js';
 
 const $ = (sel) => document.querySelector(sel);
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
@@ -61,7 +62,10 @@ $('#tearLabel').textContent = PACK_BRAND.tearHint;
 $('#footLeft').textContent = PACK_BRAND.footerLeft;
 $('#footRight').textContent = PACK_BRAND.footerRight;
 $('#microSpec').textContent = PACK_BRAND.microSpec;
-$('#backBlurb').innerHTML = PACK_BRAND.backHeadline.replace(/\n/g, '<br>');
+const [backBrand, backCopy] = PACK_BRAND.backHeadline.split('\n');
+const backSubtitle = document.createElement('span');
+$('#backBlurb').replaceChildren(backBrand, document.createElement('br'), backSubtitle);
+setCopy(backSubtitle, backCopy);
 $('#backSpec').textContent = PACK_BRAND.backSpec;
 
 const sound = createSoundController();
@@ -77,7 +81,7 @@ function applyStudioLight(mode) {
   const next = mode === 'day' ? 'day' : 'dark';
   document.documentElement.dataset.studioLight = next;
   hostFrame.dataset.light = next;
-  themeModeLabel.textContent = next === 'dark' ? '暗房聚光' : '白昼展台';
+  setCopy(themeModeLabel, next === 'dark' ? '暗房聚光' : '白昼展台');
   try {
     localStorage.setItem(LIGHT_STORAGE_KEY, next);
   } catch {}
@@ -163,28 +167,28 @@ function updateHud() {
   const isGodReady = luckArmed || Boolean(currentPackRoll?.isGodPack);
 
   if (isGodReady) {
-    pityTextEl.textContent = '欧皇全闪包';
+    setCopy(pityTextEl, '欧皇全闪包');
     pityBadge.classList.add('pity-ready');
     pityPips.forEach((pip) => pip.classList.add('active'));
   } else if (remaining === 1) {
-    pityTextEl.textContent = '本包必出金';
+    setCopy(pityTextEl, '本包必出金');
     pityBadge.classList.add('pity-ready');
     pityPips.forEach((pip) => pip.classList.add('active'));
   } else {
     const litCount = clamp(PITY_THRESHOLD - remaining + 1, 1, PITY_THRESHOLD);
-    pityTextEl.textContent = `${remaining} 包内必金`;
+    setCopy(pityTextEl, '{remaining} 包内必金', { remaining });
     pityBadge.classList.remove('pity-ready');
     pityPips.forEach((pip, i) => pip.classList.toggle('active', i < litCount));
   }
 
   luckBtn.setAttribute('aria-pressed', String(luckArmed));
-  luckLabel.textContent = luckArmed ? '欧皇已装填' : '欧皇待命';
+  setCopy(luckLabel, luckArmed ? '欧皇已装填' : '欧皇待命');
 }
 
 function showPullBanner(kicker, title, durationMs = 2900) {
   clearTimeout(bannerHideTimer);
   bannerKicker.textContent = kicker;
-  bannerTitle.textContent = title;
+  bindCopy(bannerTitle, title);
   pullBanner.hidden = false;
   bannerHideTimer = setTimeout(() => {
     pullBanner.hidden = true;
@@ -1085,7 +1089,7 @@ function shakePackPeek() {
   }
 
   const label = isGodPack ? '欧皇全闪气息' : PEEK_RARITY_NAMES[topRarity];
-  gestureHint.textContent = `验包感应：封口透出【${label}】· 拖动顶部撕开`;
+  bindCopy(gestureHint, () => t('验包感应：封口透出【{rarity}】· 拖动顶部撕开', { rarity: t(label) }));
   gestureHint.classList.remove('hidden');
 }
 
@@ -1199,7 +1203,7 @@ function updateDockButtons() {
   const unrevealed = cards.filter((c) => !c.revealed);
   if (unrevealed.length > 0) {
     flipAllBtn.hidden = false;
-    flipAllBtn.textContent = `一键翻开 (${unrevealed.length})`;
+    setCopy(flipAllBtn, '一键翻开 ({count})', { count: unrevealed.length });
     againBtn.hidden = false;
     againBtn.classList.remove('primary');
     againBtn.classList.add('secondary');
@@ -1226,10 +1230,9 @@ function flipCard(cardObj, { silentBanner = false } = {}) {
     cardObj.newBadgeEl.hidden = false;
   }
 
-  cardObj.el.setAttribute(
-    'aria-label',
-    `${cardObj.person.name}，${cardObj.person.role}。点击查看队友资料。`
-  );
+  bindCopy(cardObj.el, () => t('{name}，{role}。点击查看队友资料。', {
+    name: cardObj.person.name, role: t(cardObj.person.role),
+  }), 'aria-label');
 
   cardObj.flip.configure(rank >= 4 ? 0.58 : 0.44, 0.25);
   cardObj.flip.to = 0;
@@ -1249,7 +1252,7 @@ function flipCard(cardObj, { silentBanner = false } = {}) {
   if (!silentBanner && rank >= 4) {
     showPullBanner(
       def.rarity === 'secret' ? 'SECRET RARE DISCOVERED' : 'ULTRA RARE HIT',
-      `${def.rarity === 'secret' ? '秘藏幻彩出货' : '超稀有金卡'} · ${def.name}${foilVariant ? ' (' + foilVariant.label + ')' : ''}`
+      () => `${t(def.rarity === 'secret' ? '秘藏幻彩出货' : '超稀有金卡')} · ${def.name}${foilVariant ? ' (' + t(foilVariant.label) + ')' : ''}`
     );
   }
 
@@ -1278,11 +1281,12 @@ function spawnPackCards() {
     const person = teammates[idx];
     el.dataset.skin = def.id;
     el.querySelector('.card-title').textContent = person.name;
-    el.querySelector('.card-tag').textContent = person.role;
+    setCopy(el.querySelector('.card-tag'), person.role);
     el.querySelector('.card-trait').textContent = [person.grade, person.major].filter(Boolean).join(' · ');
-    el.querySelector('.card-serial').textContent = person.track;
+    setCopy(el.querySelector('.card-serial'), person.track);
+    if (foilVariant) setCopy(el.querySelector('.foil-stamp'), foilVariant.label);
     el.setAttribute('role', 'button');
-    el.setAttribute('aria-label', '翻开第 ' + (entries.length - idx) + ' 张队友卡');
+    setCopy(el, '翻开第 {index} 张队友卡', { index: entries.length - idx }, 'aria-label');
     el.style.zIndex = String(entries.length - idx);
     el.tabIndex = -1;
 
@@ -1340,7 +1344,7 @@ function spawnPackCards() {
       if (!cardObj.frontShown) return;
       sound.call('click');
       if (!hostFrame.openTeammate(person.id, def.id)) {
-        gestureHint.textContent = '这位同学已离开卡池，可以再开一包。';
+        setCopy(gestureHint, '这位同学已离开卡池，可以再开一包。');
       }
     });
 
@@ -1479,6 +1483,11 @@ function spawnShowcaseCard(def, foilLabel = null) {
   el.style.setProperty('--card-text-color', def.textColor);
   el.style.setProperty('--card-window-bg', def.windowBg);
   el.innerHTML = buildCardMarkup(def, { foilVariant });
+  if (foilVariant) setCopy(el.querySelector('.foil-stamp'), foilVariant.label);
+  const trait = el.querySelector('.card-trait');
+  if (trait && def.trait) {
+    bindCopy(trait, () => hostFrame.stageLanguage?.language === 'en' ? def.trait.split(' · ').at(-1) : def.trait);
+  }
   el.dataset.skin = def.id;
   el.style.zIndex = '45';
   scene.append(el);
@@ -1514,7 +1523,9 @@ function dismissShowcaseCard() {
 function renderBinderGrid() {
   const unlockedCount = Object.keys(binderState.owned).length;
   const totalCards = Object.values(binderState.owned).reduce((sum, rec) => sum + rec.count, 0);
-  binderStatsText.textContent = `图鉴进度 ${unlockedCount} / ${CARD_POOL.length} · 已拆 ${binderState.packsOpened} 包 · 累计收录 ${totalCards} 张`;
+  setCopy(binderStatsText, '图鉴进度 {unlocked} / {total} · 已拆 {packs} 包 · 累计收录 {cards} 张', {
+    unlocked: unlockedCount, total: CARD_POOL.length, packs: binderState.packsOpened, cards: totalCards,
+  });
 
   binderGrid.innerHTML = CARD_POOL.map((def) => {
     const rec = binderState.owned[def.id];
@@ -1543,6 +1554,12 @@ function renderBinderGrid() {
       </div>
     </button>`;
   }).join('');
+  for (const image of binderGrid.querySelectorAll('.locked img')) {
+    setCopy(image, '未解锁角色', undefined, 'alt');
+  }
+  for (const foil of binderGrid.querySelectorAll('.binder-foil-pill')) {
+    setCopy(foil, foil.textContent);
+  }
 }
 
 function openBinder() {
@@ -1657,7 +1674,7 @@ function enterFreshPack() {
   syncPackGodVisual();
   updateHud();
 
-  gestureHint.textContent = '从左向右拖动顶部封口，或点「撕开卡包」';
+  setCopy(gestureHint, '从左向右拖动顶部封口，或点「撕开卡包」');
   gestureHint.classList.remove('hidden');
   tearBtn.hidden = false;
   shakeBtn.hidden = false;
@@ -1741,7 +1758,7 @@ async function triggerPackBurst() {
   } catch (error) {
     if (!hostFrame.isConnected) return;
     enterFreshPack();
-    gestureHint.textContent = error.message || '卡池暂时无法读取，请再试一次。';
+    bindCopy(gestureHint, () => feedback(error.message || '卡池暂时无法读取，请再试一次。'));
     liveStatus.textContent = gestureHint.textContent;
     return;
   }
@@ -1775,10 +1792,10 @@ async function triggerPackBurst() {
   grabZone.disabled = true;
 
   if (currentPackRoll.isGodPack) {
-    showPullBanner('GOD PACK TRIGGERED', '欧皇全闪包降临 · 3 张全闪队友卡', 3600);
+    showPullBanner('GOD PACK TRIGGERED', () => t('欧皇全闪包降临 · 3 张全闪队友卡'), 3600);
   }
 
-  liveStatus.textContent = `${currentTheme.name} 卡包已拆开，三张队友卡已就位，点击卡背翻开名片。`;
+  setCopy(liveStatus, '{theme} 卡包已拆开，三张队友卡已就位，点击卡背翻开名片。', { theme: currentTheme.name });
   packPose.rx.configure(0.3);
   packPose.ry.configure(0.3);
   packPose.rx.to = 0;
@@ -2432,7 +2449,7 @@ function tick(nowMs) {
 
   if (stageState === 'open' && orbitStartedAt && clockSec > orbitStartedAt + (prefersReducedMotion ? 0.1 : ORBIT_DURATION + 0.22)) {
     stageState = 'spread';
-    gestureHint.textContent = '点卡背翻开，点正面看资料 · 按住横扫可连翻';
+    setCopy(gestureHint, '点卡背翻开，点正面看资料 · 按住横扫可连翻');
     gestureHint.classList.remove('hidden');
     updateDockButtons();
     if (openedByKeyboard) cards.find(c => c.slot === 0)?.el.focus({ preventScroll: true });

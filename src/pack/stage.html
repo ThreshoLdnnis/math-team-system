@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>MathSoul · 队友卡包</title>
+  <title data-stage-text>MathSoul · 队友卡包</title>
   <link rel="stylesheet" href="/brand/print.css">
   <link rel="stylesheet" href="/pack/stage/styles.css">
   <link rel="stylesheet" href="/pack/stage/team.css">
@@ -13,15 +13,15 @@
   <!-- 卡池人数、展台灯光与音效 -->
   <header class="top-bar">
     <div class="stage-heading">
-      <h1>队友卡包</h1>
-      <p class="pool-caption"><span id="poolCaption"></span><span>每包 3 张</span></p>
+      <h1 data-stage-text>队友卡包</h1>
+      <p class="pool-caption"><span id="poolCaption"></span><span data-stage-text>每包 3 张</span></p>
     </div>
 
     <div class="utility-cluster">
       <button class="util-btn enroll-btn" id="enrollBtn" type="button">
         <span id="enrollLabel">报名加入卡池</span><span aria-hidden="true">↗</span>
       </button>
-      <button class="util-btn mode-btn" id="themeModeBtn" type="button" aria-label="切换舞台灯光模式">
+      <button class="util-btn mode-btn" id="themeModeBtn" type="button" aria-label="切换舞台灯光模式" data-stage-attributes="aria-label">
         <svg class="icon-mode" viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
           <g class="icon-darkroom" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
             <path d="M10 2.5v2.2M6 4.2l1.2 1.8M14 4.2l-1.2 1.8"/>
@@ -35,7 +35,7 @@
         <span id="themeModeLabel">白昼展台</span>
       </button>
 
-      <button class="util-btn mute-btn" id="muteBtn" type="button" aria-label="静音切换" aria-pressed="false">
+      <button class="util-btn mute-btn" id="muteBtn" type="button" aria-label="静音切换" aria-pressed="false" data-stage-attributes="aria-label">
         <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
           <path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z" fill="currentColor"/>
           <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
@@ -55,7 +55,7 @@
   <!-- 高罕出货横幅 -->
   <div class="pull-banner" id="pullBanner" aria-live="polite" hidden>
     <span class="banner-kicker" id="bannerKicker">MATHSOUL</span>
-    <strong class="banner-title" id="bannerTitle">欧皇全闪包降临</strong>
+    <strong class="banner-title" id="bannerTitle" data-stage-text>欧皇全闪包降临</strong>
   </div>
 
   <!-- 建筑光学玻璃三维舞台 -->
@@ -119,7 +119,7 @@
           class="grab-zone"
           id="grabZone"
           type="button"
-          aria-label="补充包（含三张队友名片）。按住顶部封口横向拖动撕开包装，或直接点击拆包。"
+          aria-label="补充包（含三张队友名片）。按住顶部封口横向拖动撕开包装，或直接点击拆包。" data-stage-attributes="aria-label"
         ></button>
       </div>
     </div>
@@ -130,16 +130,16 @@
 
   <!-- 底部手势轻提示与一体化精密控制台 -->
   <div class="bottom-chrome">
-    <p class="gesture-hint" id="gestureHint">按住封口横向拖动撕开 · 可先摇包透视稀有度</p>
+    <p class="gesture-hint" id="gestureHint" data-stage-text>按住封口横向拖动撕开 · 可先摇包透视稀有度</p>
 
-    <footer class="console-dock" id="controlConsole" aria-label="抽卡与图鉴控制台">
+    <footer class="console-dock" id="controlConsole" aria-label="抽卡与图鉴控制台" data-stage-attributes="aria-label">
       <button class="console-item binder-trigger" id="binderBtn" type="button" aria-haspopup="dialog" aria-controls="binderModal">
         <svg class="binder-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
           <rect x="3" y="2.5" width="14" height="15" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.5"/>
           <path d="M6.8 2.5v15M10.2 7.2h3.8M10.2 10.4h2.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
         </svg>
         <span class="console-meta">
-          <span class="console-kicker">典藏册</span>
+          <span class="console-kicker" data-stage-text>典藏册</span>
           <strong class="console-val" id="binderCount">0 / 12</strong>
         </span>
         <i class="binder-bar" aria-hidden="true"><i id="binderFill"></i></i>
@@ -154,7 +154,7 @@
           <i class="pity-pip"></i>
         </span>
         <span class="console-meta">
-          <span class="console-kicker">卡面保底</span>
+          <span class="console-kicker" data-stage-text>卡面保底</span>
           <strong class="console-val" id="pityText">3 包内必金</strong>
         </span>
       </div>
@@ -162,18 +162,18 @@
       <i class="console-sep" aria-hidden="true"></i>
 
       <div class="console-actions" id="actionDock">
-        <button class="dock-btn primary" id="tearBtn" type="button">撕开卡包</button>
-        <button class="dock-btn secondary" id="shakeBtn" type="button">摇包验包</button>
-        <button class="dock-btn primary" id="flipAllBtn" type="button" hidden>一键翻开</button>
-        <button class="dock-btn primary" id="againBtn" type="button" hidden>再来一包</button>
+        <button class="dock-btn primary" id="tearBtn" type="button" data-stage-text>撕开卡包</button>
+        <button class="dock-btn secondary" id="shakeBtn" type="button" data-stage-text>摇包验包</button>
+        <button class="dock-btn primary" id="flipAllBtn" type="button" data-stage-text hidden>一键翻开</button>
+        <button class="dock-btn primary" id="againBtn" type="button" data-stage-text hidden>再来一包</button>
       </div>
 
       <i class="console-sep" aria-hidden="true"></i>
 
-      <button class="console-item luck-switch" id="luckBtn" type="button" aria-pressed="false" title="切换下一包必出全闪欧皇包">
+      <button class="console-item luck-switch" id="luckBtn" type="button" aria-pressed="false" title="切换下一包必出全闪欧皇包" data-stage-attributes="title">
         <i class="luck-led" aria-hidden="true"></i>
         <span class="console-meta">
-          <span class="console-kicker">全闪模式</span>
+          <span class="console-kicker" data-stage-text>全闪模式</span>
           <strong class="console-val" id="luckLabel">欧皇待命</strong>
         </span>
       </button>
@@ -186,12 +186,12 @@
     <section class="binder-sheet">
       <header class="binder-head">
         <div>
-          <p class="binder-sub" id="binderStatsText">已拆 0 包 · 累计收录 0 张</p>
-          <h2 class="binder-title" id="binderTitle">角色典藏册</h2>
-          <p class="binder-sub">卡面随机分配，仅用于收藏。</p>
+          <p class="binder-sub" id="binderStatsText" data-stage-text>已拆 0 包 · 累计收录 0 张</p>
+          <h2 class="binder-title" id="binderTitle" data-stage-text>角色典藏册</h2>
+          <p class="binder-sub" data-stage-text>卡面随机分配，仅用于收藏。</p>
         </div>
         <div class="binder-actions">
-          <button class="binder-close" id="closeBinderBtn" type="button" aria-label="关闭典藏卡册">关闭</button>
+          <button class="binder-close" id="closeBinderBtn" type="button" aria-label="关闭典藏卡册" data-stage-text data-stage-attributes="aria-label">关闭</button>
         </div>
       </header>
       <div class="binder-grid" id="binderGrid"></div>

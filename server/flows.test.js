@@ -3,11 +3,20 @@ import { once } from 'node:events';
 import test from 'node:test';
 import { strFromU8, unzipSync } from 'fflate';
 import { createApp } from './index.js';
+import { makeAdminCredentials } from './admin-credentials.js';
 import { exampleAdvisorsFile } from './advisors.js';
+import { createAuth } from './auth.js';
+import { demoAccounts, seedDemo } from './demo.js';
 import { trackIncludes } from '../shared/options.js';
 
-async function withDemo(run, options = {}) {
-  const { app, store } = createApp({ demo: true, database: ':memory:', advisorPath: exampleAdvisorsFile, ...options });
+const testAdminPassword = 'fixture-admin-password';
+const testAdminCredentials = await makeAdminCredentials('test-admin', testAdminPassword);
+
+async function withDemo(run) {
+  const { app, store } = createApp({ database: ':memory:', advisorPath: exampleAdvisorsFile,
+    adminCredentials: testAdminCredentials });
+  seedDemo(store);
+  store.run('INSERT INTO users (email) VALUES (?)', 'observer@example.test');
   store.run(`INSERT INTO registrant_details (userId, name, gender, enrollmentYear, phone)
     SELECT userId, name, '其他', '2026', printf('%011d', userId) FROM profiles`);
   const server = app.listen(0, '127.0.0.1');
@@ -25,10 +34,18 @@ async function withDemo(run, options = {}) {
         cookie: response.headers.get('set-cookie')?.split(';')[0] };
     };
     const guest = client();
+    const fixtureAuth = createAuth(store, {});
     const login = async (account) => {
-      const result = await guest('/auth/demo', 'POST', { account });
-      assert.equal(result.status, 200);
-      return client(result.cookie);
+      if (account === 'admin') {
+        const result = await guest('/auth/admin', 'POST', { username: testAdminCredentials.username, password: testAdminPassword });
+        assert.equal(result.status, 200);
+        return client(result.cookie);
+      }
+      const address = account === 'observer' ? 'observer@example.test' : demoAccounts[account];
+      let cookie;
+      const { id } = store.get('SELECT id FROM users WHERE email = ?', address);
+      fixtureAuth.createSession({ headers: {} }, { cookie: (name, value) => { cookie = `${name}=${value}`; } }, id);
+      return client(cookie);
     };
     await run({ store, guest, login });
   } finally {
@@ -69,7 +86,7 @@ test('the captain approves an application and conflicting applications close', a
     assert.ok(!JSON.stringify(guestState).includes(team.inviteCode));
     assert.ok(!JSON.stringify(guestState).includes('@mcm.example'));
     const request = { kind: 'application', role: '编程', teamId: team.id };
-    const other = guestState.teams.find((entry) => entry.id !== team.id && entry.openings.includes('编程'));
+    const other = (await member('/state')).data.teams.find((entry) => entry.id !== team.id && entry.openings.includes('编程'));
     assert.equal((await member('/requests', 'POST', request)).status, 200);
     assert.equal((await member('/requests', 'POST', request)).status, 409);
     assert.equal((await member('/requests', 'POST', { ...request, teamId: other.id })).status, 200);
@@ -150,7 +167,7 @@ test('only mutual consent exchanges submitted phone and WeChat details', async (
     const invitation = (await member('/state')).data.requests[0];
     assert.equal((await member(`/requests/${invitation.id}`, 'POST', { action: 'accept' })).status, 200);
     assert.equal((await member('/state')).data.myTeam.id, team.id);
-  }, { adminEmails: 'admin@mcm.example' });
+  });
 });
 
 test('phone-only and WeChat-only exchanges hide unselected details', async () => {
@@ -318,15 +335,20 @@ test('specific problem and award targets can be selected for profiles and teams'
 
 test('student IDs are required for profiles and are readable only by configured administrators', async () => {
   await withDemo(async ({ store, guest, login }) => {
+    assert.equal((await guest('/auth/demo', 'POST', { account: 'captain' })).status, 404);
+    const invalidAdmin = await guest('/auth/admin', 'POST', { username: testAdminCredentials.username, password: 'wrong' });
+    assert.equal(invalidAdmin.status, 401);
+    assert.equal(invalidAdmin.cookie, undefined);
     const captain = await login('captain');
-    const admin = await login('member');
+    const member = await login('member');
+    const admin = await login('admin');
     const { viewer, myTeam } = (await captain('/state')).data;
     store.run('DELETE FROM student_identifiers WHERE userId = ?', viewer.id);
     assert.equal((await captain('/state')).data.viewer.hasStudentId, false);
     assert.equal((await captain('/profile', 'PUT', viewer.profile)).status, 400);
-    const adminId = (await admin('/state')).data.viewer.id;
+    const memberId = (await member('/state')).data.viewer.id;
     const invitation = await captain('/requests', 'POST', {
-      kind: 'invitation', teamId: myTeam.id, userId: adminId, role: '编程',
+      kind: 'invitation', teamId: myTeam.id, userId: memberId, role: '编程',
     });
     assert.equal(invitation.status, 409);
     assert.match(invitation.data.error, /学号/);
@@ -341,6 +363,9 @@ test('student IDs are required for profiles and are readable only by configured 
     assert.equal(captainState.viewer.hasStudentId, true);
     assert.equal(captainState.viewer.isAdmin, false);
     assert.equal((await admin('/state')).data.viewer.isAdmin, true);
+    const legacySignIn = await guest('/auth/login', 'POST', { name: captainState.viewer.profile.name, studentId });
+    assert.equal(legacySignIn.status, 200);
+    assert.ok(legacySignIn.cookie);
     for (const client of [guest, captain, admin]) {
       const state = (await client('/state')).data;
       assert.doesNotMatch(JSON.stringify(state), /0099-DEMO-TEST|DEMO-MEMBER/);
@@ -351,7 +376,7 @@ test('student IDs are required for profiles and are readable only by configured 
     const roster = await admin('/admin/students');
     assert.equal(roster.status, 200);
     assert.equal(roster.data.students.find(({ userId }) => userId === viewer.id).studentId, studentId);
-  }, { adminEmails: ' MEMBER@MCM.EXAMPLE ' });
+  });
 });
 
 test('a captain can move a teammate to an opening and swap occupied roles atomically', async () => {
@@ -410,7 +435,8 @@ test('a captain can choose a directory advisor or add a custom advisor for their
     const selected = (await owner('/state')).data.myTeam;
     assert.equal(selected.advisor.name, '张示例老师');
     assert.ok(selected.advisor.contacts.length > 0);
-    assert.equal((await guest('/state')).data.teams.find(({ id }) => id === teamId).advisor, undefined);
+    const observer = await login('observer');
+    assert.equal((await observer('/state')).data.teams.find(({ id }) => id === teamId).advisor, undefined);
 
     const custom = { kind: 'custom', name: ' 王老师 ', department: '测试研究院',
       title: '讲师', focus: '调研与建模', contact: 'faculty@example.test' };
@@ -462,7 +488,8 @@ test('admin exports full and partial teams together and people without a team se
     assert.equal((await captain(`/teams/${team.id}`, 'PUT', {
       ...team, recruiting: false, advisor: { kind: 'directory', id: 'demo-advisor-modeling' },
     })).status, 200);
-    const listing = (await guest('/state')).data.teams.find(({ id }) => id === team.id);
+    const observer = await login('observer');
+    const listing = (await observer('/state')).data.teams.find(({ id }) => id === team.id);
     assert.equal(listing.completed, true);
     assert.equal(listing.recruiting, false);
     assert.ok(listing.members.some((entry) => entry.name === name));
@@ -527,7 +554,7 @@ test('admin exports full and partial teams together and people without a team se
     const soloFiles = unzipSync(solo.data);
     assert.equal(strFromU8(soloFiles['xl/worksheets/sheet1.xml']), unassigned);
     assert.equal(soloFiles['xl/worksheets/sheet2.xml'], undefined);
-  }, { adminEmails: 'admin@mcm.example' });
+  });
 });
 
 test('participants can manage their own resume and signed-in peers can view it', async () => {
@@ -545,7 +572,7 @@ test('participants can manage their own resume and signed-in peers can view it',
     assert.equal((await owner('/profile/resume', 'PUT', pdf, headers)).status, 200);
     assert.equal((await owner('/state')).data.viewer.resume.filename, '队友简历.pdf');
     assert.equal((await peer('/state')).data.people.find(({ id }) => id === viewer.id).hasResume, 1);
-    assert.equal((await guest('/state')).data.people.find(({ id }) => id === viewer.id).hasResume, 0);
+    assert.deepEqual((await guest('/state')).data.people, []);
     assert.equal((await guest(route)).status, 401);
     const viewed = await peer(route);
     assert.equal(viewed.status, 200);
