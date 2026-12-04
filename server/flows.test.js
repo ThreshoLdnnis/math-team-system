@@ -9,7 +9,7 @@ import { trackIncludes } from '../shared/options.js';
 async function withDemo(run, options = {}) {
   const { app, store } = createApp({ demo: true, database: ':memory:', advisorPath: exampleAdvisorsFile, ...options });
   store.run(`INSERT INTO registrant_details (userId, name, gender, enrollmentYear, phone)
-    SELECT userId, name, '', '', printf('%011d', userId) FROM profiles`);
+    SELECT userId, name, '其他', '2026', printf('%011d', userId) FROM profiles`);
   const server = app.listen(0, '127.0.0.1');
   try {
     await once(server, 'listening');
@@ -87,8 +87,8 @@ test('only mutual consent exchanges submitted phone and WeChat details', async (
     const captainState = (await captain('/state')).data;
     const team = captainState.myTeam;
     const memberState = (await member('/state')).data;
-    const captainContact = { phone: '00010010001', wechat: 'demo_captain' };
-    const memberContact = { phone: '00020020002', wechat: 'demo_member' };
+    const captainContact = { phone: '00010010001', wechat: 'demo_captain', gender: '男', enrollmentYear: '2024' };
+    const memberContact = { phone: '00020020002', wechat: 'demo_member', gender: '女', enrollmentYear: '2025' };
     const endpoint = `/people/${memberState.viewer.id}/connect`;
     const exchange = { exchangeMode: 'both' };
     store.run('DELETE FROM registrant_details WHERE userId IN (?, ?)', captainState.viewer.id, memberState.viewer.id);
@@ -210,7 +210,7 @@ test('collaboration choices replace old availability without inferring a choice 
   });
 });
 
-test('profiles require name, grade, major and phone and use the preset school', async () => {
+test('one profile submission validates the required registration fields', async () => {
   await withDemo(async ({ login, store }) => {
     const member = await login('member');
     const captain = await login('captain');
@@ -221,12 +221,20 @@ test('profiles require name, grade, major and phone and use the preset school', 
     assert.equal((await member('/profile', 'PUT', { ...profile, grade: '' })).status, 400);
     assert.equal((await member('/profile', 'PUT', { ...profile, major: '' })).status, 400);
     assert.equal((await member('/profile', 'PUT', profile)).status, 400);
-    assert.equal((await member('/profile', 'PUT', { ...profile, registration: { phone: '' } })).status, 400);
-    assert.equal((await member('/profile', 'PUT', { ...profile, registration: { phone: '00010000001' } })).status, 200);
+    const registration = { gender: '女', enrollmentYear: '2025', phone: '00010000001' };
+    for (const field of Object.keys(registration)) {
+      assert.equal((await member('/profile', 'PUT', { ...profile, registration: { ...registration, [field]: '' } })).status, 400);
+    }
+    assert.equal((await member('/profile', 'PUT', { ...profile, registration: { ...registration, enrollmentYear: '25' } })).status, 400);
+    const { myTeam } = (await captain('/state')).data;
+    const join = { code: myTeam.inviteCode, role: '编程' };
+    assert.match((await member('/teams/join', 'POST', join)).data.error, /性别/);
+    assert.equal((await member('/profile', 'PUT', { ...profile, registration })).status, 200);
     const card = (await captain('/state')).data.people.find(({ id }) => id === viewer.id);
     assert.equal(card.school, '深圳北理莫斯科大学');
     assert.equal(card.name, '真实姓名测试');
-    assert.equal((await member('/state')).data.viewer.registration.name, card.name);
+    const saved = (await member('/state')).data.viewer.registration;
+    assert.deepEqual(saved, { name: card.name, ...registration, wechat: '' });
     assert.equal(card.grade, '大四');
     assert.equal(card.major, '统计学');
   });
@@ -409,18 +417,23 @@ test('admin exports full and partial teams together and people without a team se
     const admin = await login('admin');
     const { myTeam: team } = (await captain('/state')).data;
     const { viewer } = (await member('/state')).data;
-    const registration = { name: '报名测试成员', gender: '女', enrollmentYear: '2026', phone: '00123456789' };
+    const name = '报名测试成员';
+    const registration = { gender: '女', enrollmentYear: '2025', phone: '00123456789', wechat: 'demo_export_member' };
     assert.equal((await member('/profile', 'PUT', {
-      ...viewer.profile, studentId: '00000123', visible: true, registration,
+      ...viewer.profile, name, studentId: '00000123', visible: true, registration,
     })).status, 200);
-    assert.equal((await member('/state')).data.viewer.registration.name, registration.name);
-    assert.doesNotMatch(JSON.stringify((await captain('/state')).data), /报名测试成员|00123456789|00000123/);
+    assert.equal((await member('/state')).data.viewer.registration.name, name);
+    assert.doesNotMatch(JSON.stringify((await captain('/state')).data), /00123456789|00000123|demo_export_member/);
     assert.equal((await member('/teams/join', 'POST', { code: team.inviteCode, role: '编程' })).status, 200);
-    assert.equal((await captain(`/teams/${team.id}`, 'PUT', { ...team, recruiting: false })).status, 200);
+    assert.equal((await captain(`/teams/${team.id}`, 'PUT', {
+      ...team, recruiting: false, advisor: { kind: 'directory', id: 'demo-advisor-modeling' },
+    })).status, 200);
     const listing = (await guest('/state')).data.teams.find(({ id }) => id === team.id);
     assert.equal(listing.completed, true);
     assert.equal(listing.recruiting, false);
-    assert.doesNotMatch(JSON.stringify(listing), /报名测试成员|00123456789|00000123/);
+    assert.ok(listing.members.some((entry) => entry.name === name));
+    assert.doesNotMatch(JSON.stringify(listing), /00123456789|00000123|demo_export_member/);
+    assert.doesNotMatch(JSON.stringify((await captain('/state')).data.myTeam), /00123456789|00000123|demo_export_member/);
 
     assert.equal((await guest('/admin/teams')).status, 401);
     assert.equal((await member('/admin/teams')).status, 403);
@@ -430,8 +443,11 @@ test('admin exports full and partial teams together and people without a team se
     assert.equal((await captain(`/admin/teams/${team.id}/registration`, 'PUT', {})).status, 403);
     const notes = { contestGroup: '本科组', remarks: '=1+1', clubRemarks: '社团已核对' };
     assert.equal((await admin(`/admin/teams/${team.id}/registration`, 'PUT', notes)).status, 200);
+    store.run('UPDATE registrant_details SET enrollmentYear = ? WHERE userId = (SELECT id FROM users WHERE email = ?)',
+      '', 'candidate2@mcm.example');
     const overview = (await admin('/admin/teams')).data;
     assert.equal(overview.stats.completedTeams, 1);
+    assert.equal(overview.stats.incompleteRegistrations, 1);
     assert.equal(overview.stats.notFormed, overview.stats.unassigned + overview.stats.inIncompleteTeams);
     const row = overview.teams.find(({ id }) => id === team.id);
     assert.equal(row.members.length, 3);
@@ -452,8 +468,13 @@ test('admin exports full and partial teams together and people without a team se
       '姓名2', '性别2', '专业2', '学号2', '入学年份2', '电话2', '姓名3', '性别3', '专业3', '学号3', '入学年份3', '电话3',
       '导师姓名', '导师联系方式', '备注', '数模社团成员备注',
     ]);
-    assert.match(sheet, /<t xml:space="preserve">00000123<\/t>/);
-    assert.match(sheet, /<t xml:space="preserve">00123456789<\/t>/);
+    const teamRow = overview.teams.indexOf(row) + 2;
+    const expectedCells = { K: name, L: registration.gender, M: viewer.profile.major, N: '00000123',
+      O: registration.enrollmentYear, P: registration.phone, W: '张示例老师', X: 'advisor@example.test' };
+    for (const [column, value] of Object.entries(expectedCells)) {
+      assert.ok(sheet.includes(`<c r="${column}${teamRow}" t="inlineStr"><is><t xml:space="preserve">${value}</t>`));
+    }
+    assert.doesNotMatch(sheet, /demo_export_member/);
     assert.match(sheet, /<t xml:space="preserve">=1\+1<\/t>/);
     assert.doesNotMatch(sheet, /<f[\s>]/);
     const partialTeam = overview.teams.find(({ members }) => members.length === 1);

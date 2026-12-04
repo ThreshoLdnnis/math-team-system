@@ -56,6 +56,9 @@ export function TeamAdminPage() {
         ].map(([label, value]) => <div className="card admin-stat" key={label}><b>{value}</b><span>{label}</span></div>)}
       </div>
       <p className="muted small">尚未成队人数包含 {data.stats.unassigned} 位未加入队伍的参赛者，以及 {data.stats.inIncompleteTeams} 位已入队但队伍未满员的参赛者。</p>
+      {data.stats.incompleteRegistrations > 0 && <p className="notice">
+        有 {data.stats.incompleteRegistrations} 位参赛者的报名资料待补齐，缺项在导出表中留空。
+      </p>}
       <h2 className="top-offset">{data.contestYear} 参赛队伍</h2>
       {data.teams.length ? <div className="tbl"><table aria-label="所有参赛队伍">
         <thead><tr><th>校内编号</th><th>队伍</th><th>人数</th><th>成员</th><th>指导老师</th><th>参赛组别</th><th>报名资料</th></tr></thead>

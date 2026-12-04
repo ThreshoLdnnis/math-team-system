@@ -1,10 +1,10 @@
-import { availableExchangeModes, exchangeModes, statusLabels } from '../shared/options.js';
+import { availableExchangeModes, exchangeModes, missingRegistrationField, statusLabels } from '../shared/options.js';
 import { AdvisorInfo } from './AdvisorFields.jsx';
 import { MemberSlots } from './Forms.jsx';
 import { TeamTabs } from './TeamTabs.jsx';
 import { Button, Empty, RoleChip, useSubmit } from './ui.jsx';
 
-function RequestRow({ entry, onResolve, onEditProfile, onExchange, registration }) {
+function RequestRow({ entry, onResolve, onEditProfile, onExchange, viewer }) {
   const { submit, pending, error } = useSubmit((action) => onResolve(entry.id, action, entry.connection));
   const application = entry.kind === 'application';
   const incoming = entry.connection ? entry.incoming : application === !!entry.asCaptain;
@@ -14,8 +14,10 @@ function RequestRow({ entry, onResolve, onEditProfile, onExchange, registration 
   const label = entry.connection ? (incoming ? `想交换${subject}` : `你申请交换${subject}`)
     : entry.asCaptain ? (application ? '申请入队' : '收到你的邀请') : (application ? '你已申请' : '邀请你入队');
   const academicDetails = [entry.personGrade, entry.personMajor].filter(Boolean).join(' · ');
+  const registration = viewer?.registration;
   const missingPhone = entry.connection && entry.sharesPhone && !registration?.phone;
   const missingWechat = mode?.fields.includes('wechat') && !registration?.wechat;
+  const missing = (mode && missingRegistrationField(viewer ?? undefined)) || (missingPhone && '电话号码') || (missingWechat && '微信号');
   return <li className="request-row">
     <div className="request-info">
       <div className="request-title"><strong>{who}</strong><span>{label}</span>{entry.role && <RoleChip role={entry.role} />}</div>
@@ -37,7 +39,7 @@ function RequestRow({ entry, onResolve, onEditProfile, onExchange, registration 
     {entry.status === 'pending' && <div className="request-actions">
       {incoming ? <>
         <Button variant="outline" disabled={pending} onClick={() => submit('decline')}>婉拒</Button>
-        {missingPhone || missingWechat ? <Button onClick={onEditProfile}>先填写{missingPhone ? '电话号码' : '微信号'}</Button> :
+        {missing ? <Button onClick={onEditProfile}>先填写{missing}</Button> :
           <Button disabled={pending} onClick={() => submit('accept')}>{entry.connection ? '同意交换' : '接受'}</Button>}
       </> : <Button variant="outline" disabled={pending} onClick={() => submit('withdraw')}>撤回</Button>}
     </div>}
@@ -132,7 +134,7 @@ export function MyTeam({ state, inboxOnly, show, launch, go, onResolve, notify }
           <h2 id="request-heading">申请与邀请</h2>
           {requests.length ? <ul className="list request-list">
             {[...active, ...history].map((entry) => <RequestRow key={`${entry.connection ? 'contact' : 'team'}-${entry.id}`}
-              entry={entry} onResolve={onResolve} registration={viewer?.registration}
+              entry={entry} onResolve={onResolve} viewer={viewer}
               onEditProfile={() => go('prefs')} onExchange={(id) => launch({ kind: 'connect', id })} />)}
           </ul> : <p className="empty">暂无申请或邀请</p>}
         </section>

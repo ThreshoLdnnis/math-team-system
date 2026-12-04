@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
-import { availableExchangeModes, siteName } from '../shared/options.js';
+import { availableExchangeModes, missingRegistrationField, siteName } from '../shared/options.js';
 import { AdvisorsPage } from './AdvisorsPage.jsx';
 import { api } from './api.js';
 import { Market } from './Market.jsx';
@@ -16,7 +16,7 @@ const pages = [
   ['admin', '#/admin'], ['admin-students', '#/admin/students'],
 ];
 const requiresTeamless = ['create', 'join', 'apply'];
-const requiresPhone = [...requiresTeamless, 'invite', 'connect'];
+const requiresRegistration = [...requiresTeamless, 'invite', 'connect'];
 const currentPage = () => pages.find(([, hash]) => hash === window.location.hash)?.[0] ?? 'team';
 const sharedCode = () => /^#\/join\/([a-z\d]+)$/i.exec(window.location.hash)?.[1];
 
@@ -106,16 +106,14 @@ export function App() {
       go('team');
       return notify('你已经在一支队伍里。');
     }
-    const { profile, hasStudentId, registration } = snapshot.viewer;
-    const requiresCompleteProfile = requiresPhone.includes(intent.kind);
-    const missingProfile = !profile || (requiresCompleteProfile && (!profile.name || !profile.grade || !profile.major));
-    const missing = missingProfile ? '组队偏好' : !hasStudentId ? '学号' : null;
-    const missingPhone = requiresCompleteProfile && !registration?.phone;
-    if (missing || missingPhone) {
+    const { profile, hasStudentId } = snapshot.viewer;
+    const missing = requiresRegistration.includes(intent.kind) ? missingRegistrationField(snapshot.viewer)
+      : !profile ? '组队偏好' : !hasStudentId ? '学号' : null;
+    if (missing) {
       setAfterProfile(intent);
       show(null);
       go('prefs');
-      return notify(`请先填写${missing ?? '电话号码'}。`);
+      return notify(`请先填写${missing}。`);
     }
     show(intent);
   }

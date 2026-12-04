@@ -2,7 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { availableExchangeModes, collaborationOptions, defaultSchool, exchangeModes, goals, roles, tracks } from '../shared/options.js';
+import { availableExchangeModes, collaborationOptions, defaultSchool, exchangeModes, goals, missingRegistrationField,
+  registrationGenders, roles, tracks } from '../shared/options.js';
 import { loadAdvisors } from './advisors.js';
 import { seedDemo } from './demo.js';
 
@@ -54,17 +55,16 @@ function teamValues(body) {
 }
 
 function registrationValues(value, realName) {
-  const name = field(value.name, '报名姓名', 64, false) || realName;
-  const gender = option(value.gender ?? '', ['', '男', '女', '其他'], '性别');
-  const enrollmentYear = field(value.enrollmentYear, '入学年份', 4, false);
+  const gender = option(value.gender, registrationGenders, '性别');
+  const enrollmentYear = field(value.enrollmentYear, '入学年份', 4);
   const phone = field(value.phone, '电话号码', 32);
-  if (enrollmentYear && !/^(19|20)\d{2}$/.test(enrollmentYear)) {
+  if (!/^(19|20)\d{2}$/.test(enrollmentYear)) {
     throw new InputError('入学年份请填写四位年份。');
   }
   if (!/^\+?[\d ()-]+$/.test(phone) || (phone.match(/\d/g)?.length ?? 0) < 5) {
     throw new InputError('请输入有效的电话号码。');
   }
-  return [name, gender, enrollmentYear, phone];
+  return [realName, gender, enrollmentYear, phone, field(value.wechat, '微信号', 64, false)];
 }
 
 function advisorSelection(value, advisorsById) {
@@ -216,10 +216,9 @@ export function openStore(path, demo = false, advisorPath) {
   const membership = (userId) => get('SELECT * FROM memberships WHERE userId = ?', userId);
   const team = (teamId) => get('SELECT * FROM teams WHERE id = ? AND active = 1', teamId);
   const requireProfile = (userId, missingStudentIdMessage = '请先在组队偏好中填写学号。') => {
-    const details = profile(userId);
-    if (!details?.name || !details.grade || !details.major) throw new InputError('请先填写组队偏好中的个人资料。', 409);
-    if (!hasStudentId(userId)) throw new InputError(missingStudentIdMessage, 409);
-    if (!registrationDetails(userId)?.phone) throw new InputError('请先在组队偏好中填写电话号码。', 409);
+    const missing = missingRegistrationField({ profile: profile(userId), hasStudentId: hasStudentId(userId),
+      registration: registrationDetails(userId) });
+    if (missing) throw new InputError(missing === '学号' ? missingStudentIdMessage : `请先在组队偏好中填写${missing}。`, 409);
   };
   const requireUnassigned = (userId) => {
     if (membership(userId)) throw new InputError('你已经在一支队伍里。', 409);
@@ -403,9 +402,12 @@ export function openStore(path, demo = false, advisorPath) {
         });
         const completedTeams = roster.filter((team) => team.completed).length;
         const inIncompleteTeams = roster.reduce((count, team) => count + (team.completed ? 0 : team.members.length), 0);
+        const incompleteRegistrations = participants.filter((participant) => missingRegistrationField({
+          profile: participant, hasStudentId: !!participant.studentId, registration: participant,
+        })).length;
         return { teams: roster, unassigned, stats: {
           teams: roster.length, completedTeams, incompleteTeams: roster.length - completedTeams,
-          participants: participants.length, unassigned: unassigned.length, inIncompleteTeams,
+          participants: participants.length, incompleteRegistrations, unassigned: unassigned.length, inIncompleteTeams,
           notFormed: unassigned.length + inIncompleteTeams,
         } };
       });
@@ -424,11 +426,9 @@ export function openStore(path, demo = false, advisorPath) {
     saveProfile(userId, body) {
       const studentId = field(body.studentId, '学号', 32, false);
       const values = profileValues(body);
-      const registration = body.registration == null ? null : registrationValues(body.registration, values[0]);
-      const wechat = body.registration?.wechat === undefined ? null : field(body.registration.wechat, '微信号', 64, false);
       transaction(() => {
         if (!studentId && !hasStudentId(userId)) throw new InputError('请填写学号。');
-        if (!registration && !registrationDetails(userId)?.phone) throw new InputError('请填写电话号码。');
+        const registration = registrationValues({ ...registrationDetails(userId), ...body.registration }, values[0]);
         run(`INSERT INTO profiles (userId, name, school, role, track, goal, availability, skills, bio, visible, grade, major)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(userId) DO UPDATE SET name = excluded.name, school = excluded.school,
@@ -439,12 +439,9 @@ export function openStore(path, demo = false, advisorPath) {
           run(`INSERT INTO student_identifiers (userId, studentId) VALUES (?, ?)
                ON CONFLICT(userId) DO UPDATE SET studentId = excluded.studentId`, userId, studentId);
         }
-        if (registration) {
-          run(`INSERT INTO registrant_details (userId, name, gender, enrollmentYear, phone) VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(userId) DO UPDATE SET name = excluded.name, gender = excluded.gender,
-            enrollmentYear = excluded.enrollmentYear, phone = excluded.phone`, userId, ...registration);
-          if (wechat !== null) run('UPDATE registrant_details SET wechat = ? WHERE userId = ?', wechat, userId);
-        }
+        run(`INSERT INTO registrant_details (userId, name, gender, enrollmentYear, phone, wechat) VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT(userId) DO UPDATE SET name = excluded.name, gender = excluded.gender,
+          enrollmentYear = excluded.enrollmentYear, phone = excluded.phone, wechat = excluded.wechat`, userId, ...registration);
       });
     },
     createTeam(userId, body) {

@@ -1,6 +1,7 @@
 import { ArrowRight, Mail, Pencil, UsersRound } from 'lucide-react';
 import { useState } from 'react';
-import { collaborationOptions, defaultSchool, exchangeModes, goalLabels, goals, roles, trackLabels, tracks } from '../shared/options.js';
+import { collaborationOptions, defaultSchool, exchangeModes, goalLabels, goals, registrationGenders, roles,
+  trackLabels, tracks } from '../shared/options.js';
 import { AdvisorFields } from './AdvisorFields.jsx';
 import { ResumeLink, ResumePanel } from './ResumePanel.jsx';
 import { api } from './api.js';
@@ -66,53 +67,44 @@ export function ProfilePage({ viewer, show, onSave, onResumeChange }) {
   return <section>
     <header className="ph">
       <p className="kk">摇队友</p><h1>组队偏好</h1>
-      <p className="sub">按你的分工、参赛目标和协作方式，推荐合适的队友和队伍。</p>
+      <p className="sub">在这里一次填好报名资料和组队偏好。</p>
     </header>
     {!viewer ? <Empty title="登录后填写组队偏好" action={<Button onClick={() => show({ kind: 'login' })}>登录</Button>} /> :
       <Form key={viewer.id} className="card top-offset" label="保存" secondary={<a className="btn ghost" href="#/people">返回找队友</a>}
         onSubmit={async ({ name, gender, enrollmentYear, phone, wechat, ...values }) => {
           await onSave({ ...values, visible: values.visible === 'on',
-            name, registration: { name, gender, enrollmentYear, phone, wechat } });
+            name, registration: { gender, enrollmentYear, phone, wechat } });
           setStudentId('');
         }}>
-        <div className="form-grid">
-          <Field label="真实姓名"><input name="name" required maxLength={64} autoComplete="name"
-            defaultValue={registration?.name || profile?.name} placeholder="填写你的真实姓名"
-            aria-label="真实姓名" aria-describedby="real-name-use" />
-            <span id="real-name-use" className="hint">用于队友名片、队伍名单和报名表。</span>
-          </Field>
-          <Field label="学校"><input type="text" value={defaultSchool} readOnly /></Field>
-          <Field label="年级"><input name="grade" required maxLength={20}
-            defaultValue={profile?.grade} placeholder="例如 大二、研一" /></Field>
-          <Field label="专业"><input name="major" required maxLength={64}
-            defaultValue={profile?.major} placeholder="填写你的专业" /></Field>
-          <Field label="学号">
-            <input type="text" name="studentId" value={studentId} onChange={(event) => setStudentId(event.target.value)}
-              required={!viewer.hasStudentId} maxLength={32} autoComplete="off" spellCheck={false}
-              aria-label="学号" aria-describedby="student-id-privacy"
-              placeholder={viewer.hasStudentId ? '已填写，可输入新学号' : '填写你的学号'} />
-            <span id="student-id-privacy" className="hint">仅管理员可查看。</span>
-          </Field>
-        </div>
         <fieldset className="f">
-          <legend className="lb">联系方式</legend>
-          <p className="form-note contact-note">电话号码必填，用于报名导出。微信号选填。发起交换时可以选择共享哪些联系方式。</p>
+          <legend className="lb">报名资料</legend>
           <div className="form-grid">
+            <Field label="真实姓名"><input name="name" required maxLength={64} autoComplete="name"
+              defaultValue={registration?.name || profile?.name} placeholder="填写你的真实姓名"
+              aria-label="真实姓名" aria-describedby="real-name-use" />
+              <span id="real-name-use" className="hint">用于队友名片、队伍名单和报名表。</span>
+            </Field>
+            <Choices label="性别" name="gender" values={registrationGenders} value={registration?.gender} placeholder="请选择" />
+            <Field label="学校"><input type="text" value={defaultSchool} readOnly /></Field>
+            <Field label="专业"><input name="major" required maxLength={64}
+              defaultValue={profile?.major} placeholder="填写你的专业" /></Field>
+            <Field label="入学年份"><input name="enrollmentYear" required inputMode="numeric" maxLength={4}
+              pattern="(19|20)[0-9]{2}" placeholder="例如 2026" defaultValue={registration?.enrollmentYear} /></Field>
+            <Field label="年级"><input name="grade" required maxLength={20}
+              defaultValue={profile?.grade} placeholder="例如 大二、研一" /></Field>
+            <Field label="学号">
+              <input type="text" name="studentId" value={studentId} onChange={(event) => setStudentId(event.target.value)}
+                required={!viewer.hasStudentId} maxLength={32} autoComplete="off" spellCheck={false}
+                aria-label="学号" aria-describedby="student-id-privacy"
+                placeholder={viewer.hasStudentId ? '已填写，可输入新学号' : '填写你的学号'} />
+              <span id="student-id-privacy" className="hint">仅管理员可查看。</span>
+            </Field>
             <Field label="电话号码"><input type="tel" name="phone" required autoComplete="tel" maxLength={32}
               defaultValue={registration?.phone} placeholder="填写手机或联系电话" /></Field>
             <Field label="微信号（选填）"><input type="text" name="wechat" maxLength={64} autoComplete="off"
               defaultValue={registration?.wechat} placeholder="填写可用于添加好友的微信号" /></Field>
           </div>
-        </fieldset>
-        <fieldset className="f">
-          <legend className="lb">报名资料（选填，仅本人及管理员可查看）</legend>
-          <div className="form-grid">
-            <Field label="性别"><SelectBox name="gender" defaultValue={registration?.gender ?? ''}>
-              <option value="">请选择</option><option>男</option><option>女</option><option>其他</option>
-            </SelectBox></Field>
-            <Field label="入学年份"><input name="enrollmentYear" inputMode="numeric" maxLength={4}
-              pattern="(19|20)[0-9]{2}" placeholder="例如 2026" defaultValue={registration?.enrollmentYear} /></Field>
-          </div>
+          <p className="form-note">管理员报名导出会使用电话。其他同学只在双方同意交换后，按所选项目查看电话或微信号。</p>
         </fieldset>
         <PreferenceChips label="你想在队伍里负责什么" name="role" options={roles} value={profile?.role} />
         <PreferenceChips label="感兴趣的赛题方向" name="track" options={tracks}

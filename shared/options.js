@@ -11,6 +11,17 @@ export const goalLabels = {
 };
 export const goals = Object.keys(goalLabels);
 export const collaborationOptions = ['线上协作', '线下协作'];
+export const registrationGenders = ['男', '女', '其他'];
+
+export function missingRegistrationField({ profile, hasStudentId, registration } = {}) {
+  if (!profile?.name || !profile.grade || !profile.major) return '报名资料';
+  if (!hasStudentId) return '学号';
+  if (!registration?.gender) return '性别';
+  if (!registration.enrollmentYear) return '入学年份';
+  if (!registration.phone) return '电话号码';
+  return null;
+}
+
 export const exchangeModes = {
   phone: { label: '手机号', fields: ['phone'] },
   wechat: { label: '微信号', fields: ['wechat'] },
